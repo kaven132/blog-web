@@ -18,6 +18,10 @@ export interface FlashGame {
   footer: string;
   /** 设备字体注册源（可选）：游戏对话用设备字体而非内嵌字体时，把含中文字形的 TTF 交给 Ruffle 注册 */
   fonts?: string[];
+  /** 设备字体名 → fonts 数组里已注册字体的 URL 映射（Ruffle defaultFonts 配置透传，空壳 DefineFont2 游戏用） */
+  defaultFonts?: Record<string, string>;
+  /** 设备文本渲染器（可选）："canvas" 时设备文本走浏览器字体栈而非内嵌字形 */
+  deviceFontRenderer?: string;
   /** 秘籍（可选）：游戏页窗口下方展示，code 为密码/按键序列，desc 为效果说明（文件未注明时缺省） */
   cheats?: { code: string; desc?: string }[];
 }
@@ -236,6 +240,20 @@ export const FLASH_GAMES: FlashGame[] = [
     tags: ["Flash", "互动", "Ruffle"],
     solName: "xingqimeng_none",
     footer: "单文件 7MB · 无存档功能",
+  },
+  {
+    id: "himitsu-yakyuken",
+    title: "秘密的野球拳",
+    orig: "秘密の野球拳 · ver.2",
+    desc: "与体育系少女的野球拳对决 —— 掷骰定胜负、赢一局脱一件；更衣/体操/安慰等 23 个场景由体位变更自由切换，ver.2 追加「那之后的二人」剧情，Ruffle 模拟器网页运行，进度自动云同步。",
+    tags: ["Flash", "互动", "Ruffle", "账号存档"],
+    solName: "himituno",
+    footer: "首次加载约 22MB · 场景按需加载",
+    // 对话框文本 = 绑定设备字体 "_ゴシック" 的 EditText（DefineFont2 零轮廓空壳声明，FFDec dumpSWF 实锤）：
+    // Ruffle 网页环境拿不到系统字体，不注册同名字体则文字空白（maisa 先例同款）
+    fonts: ["/games/himitsu-yakyuken/swf/fonts/GothicJP.ttf"],
+    defaultFonts: { "_ゴシック": "/games/himitsu-yakyuken/swf/fonts/GothicJP.ttf" },
+    cheats: [{ code: "SHIFT＋z", desc: "全场景开放" }],
   },
 ];
 

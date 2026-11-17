@@ -51,7 +51,7 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
     </header>
 
     <!-- 存档同步栏（页面仅登录可见，进度随账号走；data-* 供脚本读取游戏标识） -->
-    <div id="sync-bar" class="mb-4 flex items-center gap-2 flex-wrap text-sm" data-game={game.id} data-sol={game.solName} data-fonts={JSON.stringify(game.fonts ?? [])}>
+    <div id="sync-bar" class="mb-4 flex items-center gap-2 flex-wrap text-sm" data-game={game.id} data-sol={game.solName} data-fonts={JSON.stringify(game.fonts ?? [])} data-defaultfonts={JSON.stringify(game.defaultFonts ?? {})} data-renderer={game.deviceFontRenderer || ""}>
       <span id="sync-status" class="text-[var(--color-text-subtle)] font-mono text-xs">存档同步：初始化…</span>
       <span class="flex-1"></span>
       <button type="button" id="btn-upload" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">上传存档</button>
@@ -210,13 +210,21 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
       try {
         if (!(await waitForRuffle())) throw new Error("runtime-timeout");
         window.RufflePlayer = window.RufflePlayer || {};
-        window.RufflePlayer.config = {
-          autoplay: "on",
-          unmuteOverlay: "hidden",
-          contextMenu: "on", // 右键菜单内置 Save Manager，可手动导入/导出 .sol 兜底
-          letterbox: "off",
-          scale: "showAll",
-        };
+        const GAME_DEFAULT_FONTS = (() => { try { return JSON.parse(bar ? bar.dataset.defaultfonts || "{}" : "{}"); } catch { return {}; } })();
+        const GAME_RENDERER = bar ? bar.dataset.renderer || "" : "";
+        // 设备字体游戏（如 himitsu-yakyuken 的 "_ゴシック" 空壳声明）：defaultFonts 把设备字体名
+        // 映射到 fontSources 已注册的同 URL 字体；renderer 可选 canvas（走浏览器字体栈渲染设备文本）
+        window.RufflePlayer.config = Object.assign(
+          {
+            autoplay: "on",
+            unmuteOverlay: "hidden",
+            contextMenu: "on", // 右键菜单内置 Save Manager，可手动导入/导出 .sol 兜底
+            letterbox: "off",
+            scale: "showAll",
+          },
+          Object.keys(GAME_DEFAULT_FONTS).length ? { defaultFonts: GAME_DEFAULT_FONTS } : {},
+          GAME_RENDERER ? { deviceFontRenderer: GAME_RENDERER } : {}
+        );
         const ruffle = window.RufflePlayer.newest();
         const player = ruffle.createPlayer();
         player.style.cssText = "display:block;width:100%;aspect-ratio:" + (getComputedStyle(document.getElementById("stage")).getPropertyValue("--game-aspect") || "4 / 3") + ";";
