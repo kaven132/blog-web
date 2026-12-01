@@ -23,7 +23,7 @@ const entryV = (() => {
 
   <article class="py-12 md:py-16 max-w-4xl mx-auto">
     <header class="mb-6 animate-[slide-up_0.5s_ease-out_both]">
-      <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-3">RPG Game · Browser</p>
+      <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-3">{game.badge ?? "RPG Game · Browser"}</p>
       <h1 class="text-3xl md:text-4xl font-bold tracking-[-0.02em] mb-3">{game.title}</h1>
       <a href="/games" class="inline-flex items-center gap-1 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-accent)] transition-colors mt-3">
         <span>←</span> 返回小游戏
@@ -31,7 +31,7 @@ const entryV = (() => {
     </header>
 
     <!-- 存档同步栏（页面仅登录可见，进度随账号走；data-* 供脚本读取游戏标识） -->
-    <div id="sync-bar" class="mb-4 flex items-center gap-2 flex-wrap text-sm" data-game={game.id} data-prefix={game.savePrefix}>
+    <div id="sync-bar" class="mb-4 flex items-center gap-2 flex-wrap text-sm" data-game={game.id} data-prefixes={JSON.stringify(game.savePrefixes)}>
       <span id="sync-status" class="text-[var(--color-text-subtle)] font-mono text-xs">存档同步：初始化…</span>
       <span class="flex-1"></span>
       <button type="button" id="btn-upload" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">上传存档</button>
@@ -58,7 +58,8 @@ const entryV = (() => {
       <iframe
         id="game-frame"
         src={`/games/${game.id}/web/${game.entry}?v=${entryV}`}
-        class="block w-full aspect-[816/624] bg-black"
+        class="block w-full bg-black"
+        style={`aspect-ratio: ${game.aspect ?? "816 / 624"};`}
         allow="autoplay; fullscreen"
         allowfullscreen
         title={game.title}
@@ -85,18 +86,20 @@ const entryV = (() => {
   (() => {
     const bar = document.getElementById("sync-bar");
     const GAME_ID = bar ? bar.dataset.game : "";
-    const SAVE_PREFIX = bar ? bar.dataset.prefix : "";
+    // 多前缀收集：RPG Maker 单前缀（如 DL_RPG）；Twine/SugarCube = 故事名派生前缀 + mod 散装键
+    const PREFIXES = (() => { try { return JSON.parse(bar ? bar.dataset.prefixes || "[]" : "[]"); } catch { return []; } })();
     const authed = document.getElementById("btn-upload") !== null;
     const statusEl = document.getElementById("sync-status");
     const setStatus = (t) => { if (statusEl) statusEl.textContent = "存档同步：" + t; };
-    if (!GAME_ID || !SAVE_PREFIX) { setStatus("配置缺失"); return; }
+    if (!GAME_ID || !PREFIXES.length) { setStatus("配置缺失"); return; }
 
-    // ── 打包/解包：SAVE_PREFIX 开头的所有 localStorage 键 ──
+    // ── 打包/解包：任一前缀开头的所有 localStorage 键（归属标记键显式排除，防被收进云档） ──
+    const OWNER_KEY = "game-save-owner#" + GAME_ID;
     const collectKeys = () => {
       const ks = [];
       for (let i = 0; i < localStorage.length; i++) {
         const k = localStorage.key(i);
-        if (k && k.startsWith(SAVE_PREFIX)) ks.push(k);
+        if (k && k !== OWNER_KEY && PREFIXES.some((p) => k.startsWith(p))) ks.push(k);
       }
       return ks;
     };
@@ -111,7 +114,6 @@ const entryV = (() => {
     const hasLocalSave = () => collectKeys().length > 0;
 
     // ── 归属标记：登录态强制以云端档为准覆盖本地；未登录遇到其他账号残留即清空 ──
-    const OWNER_KEY = SAVE_PREFIX + "#owner";
     const setOwner = (o) => localStorage.setItem(OWNER_KEY, o);
     const getOwner = () => localStorage.getItem(OWNER_KEY);
     const clearLocalSave = () => {

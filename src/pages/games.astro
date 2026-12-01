@@ -108,7 +108,7 @@ const games = [
             data-cat-tab="rpg"
             class="px-4 py-1.5 rounded-full text-sm font-medium transition-colors text-[var(--color-text-muted)] hover:text-[var(--color-text)]"
           >
-            RPG
+            网页游戏
           </button>
         </div>
       )
@@ -292,7 +292,7 @@ const games = [
                 <div class="p-5">
                   <div class="flex items-baseline gap-2.5">
                     <h2 class="text-lg font-bold text-[var(--color-text)]">{g.title}</h2>
-                    <span class="text-[11px] font-mono tracking-[0.18em] uppercase text-[var(--color-text-subtle)]">RPG Maker · Browser</span>
+                    <span class="text-[11px] font-mono tracking-[0.18em] uppercase text-[var(--color-text-subtle)]">{g.badge ?? "RPG Maker · Browser"}</span>
                   </div>
                   <div class="mt-3 flex flex-wrap gap-1.5">
                     {g.tags.map((tag) => (
