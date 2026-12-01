@@ -14,8 +14,11 @@ export const onRequest = defineMiddleware(async (context, next) => {
   }
   // 安全响应头三件套：防 MIME 嗅探 / 防点击劫持 / 收紧 Referrer 泄漏
   // （middleware 只覆盖 SSR 页面；文件端点的 nosniff 在各自端点内设置）
+  // 例外：/games/* 的网页游戏走同源 iframe 嵌入口 HTML，必须 SAMEORIGIN——
+  // 一律 DENY 会把自家游戏 iframe 拦掉，Edge 的报错文案恰好是「localhost 拒绝连接」极像断连
+  const frameOpt = context.url.pathname.startsWith("/games/") ? "SAMEORIGIN" : "DENY";
   response.headers.set("X-Content-Type-Options", "nosniff");
-  response.headers.set("X-Frame-Options", "DENY");
+  response.headers.set("X-Frame-Options", frameOpt);
   response.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
   return response;
 });

@@ -11,7 +11,7 @@ const FONT_PATH = process.env.OG_FONT || "data/fonts/og-cjk.ttf";
 const hasFont = existsSync(FONT_PATH);
 
 const W = 1200, H = 630, PAD = 88, TITLE_FONT = 60;
-const titleLines = hasFont ? ["堕落学位"] : [];
+const titleLines = hasFont ? ["欲都孤儿"] : [];
 const titleText = titleLines
   .map((line, i) => `<text x="${PAD}" y="${320 + i * (TITLE_FONT + 18)}" font-family="SimHei" font-size="${TITLE_FONT}" font-weight="bold" fill="#f5f1ea">${line}</text>`)
   .join("\n  ");

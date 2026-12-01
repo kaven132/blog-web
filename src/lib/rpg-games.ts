@@ -38,7 +38,7 @@ export const RPG_GAMES: RpgGame[] = [
   },
   {
     id: "dol",
-    title: "堕落学位",
+    title: "欲都孤儿",
     orig: "Degrees of Lewdity 0.5.10.12 · Twine/SugarCube（Lyra mod + 美化包）",
     desc: "Twine 文字生活模拟巨作 —— 小镇孤儿的求生日常：学业与打工、遭遇与反抗，属性系统深度联动剧情，全事件美术包，进度自动云同步。",
     tags: ["Twine", "文字冒险", "生活模拟", "账号存档"],
