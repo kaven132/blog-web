@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { TILE_2048, CORAL } from "./palette";
+import { submitRecord, type RecordResult } from "./records";
 
 /**
  * 2048（弹窗内对局）：4×4 网格，方向键 / WASD / 触屏滑动。
@@ -73,6 +74,7 @@ export default function Game2048() {
   const [newHigh, setNewHigh] = useState(false);
   const [showWin, setShowWin] = useState(false);
   const [maxTile, setMaxTile] = useState(0);
+  const [record, setRecord] = useState<RecordResult | null>(null);
 
   const phase = phaseRef.current; //won / over 时要盖遮罩
 
@@ -98,6 +100,7 @@ export default function Game2048() {
     } catch {
       setNewHigh(false);
     }
+    if (scoreRef.current > 0) submitRecord("2048", "desc", scoreRef.current).then(setRecord);
   }, []);
 
   const resetGame = useCallback(() => {
@@ -112,11 +115,12 @@ export default function Game2048() {
     setScore(0);
     setShowWin(false);
     setNewHigh(false);
+    setRecord(null);
   }, []);
 
   const move = useCallback(
     (dir: Dir) => {
-      if (phaseRef.current === "over") return;
+      if (phaseRef.current !== "running") return;
       const src = boardRef.current;
       const b: Board = Array.from({ length: SIZE }, () => Array<Tile | null>(SIZE).fill(null));
       let gained = 0;
@@ -301,6 +305,11 @@ export default function Game2048() {
                 <p className="text-sm font-bold text-[var(--color-text)]">没有可动的路了</p>
                 <p className="text-xs text-[var(--color-text-muted)] tabular-nums">得分 {score} · 最大方块 {maxTile}</p>
                 {newHigh && <p className="text-xs font-semibold text-[var(--color-accent)]">🎉 新的最高分！</p>}
+                {record && (
+                  <p className="text-[11px] text-[var(--color-text-subtle)]">
+                    {record.cloud ? "☁ 云端十佳" : "本地十佳"}：{record.rank > 0 ? `第 ${record.rank} 名` : "未上榜"}
+                  </p>
+                )}
                 <button
                   onClick={resetGame}
                   className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors"

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CORAL, DUSTY, GOLD, AMBER, boardColors } from "./palette";
+import { submitRecord, type RecordResult } from "./records";
 
 /**
  * 吃豆人（弹窗内对局）。19×20 迷你迷宫（已脚本验证：全豆可达、无死角、隧道环绕）。
@@ -112,6 +113,7 @@ export default function PacMan() {
   const [newHigh, setNewHigh] = useState(false);
   const [level, setLevel] = useState(1);
   const [lives, setLives] = useState(3);
+  const [record, setRecord] = useState<RecordResult | null>(null);
 
   phaseRef.current = phase;
 
@@ -176,6 +178,7 @@ export default function PacMan() {
     setLevel(1);
     setLives(3);
     setNewHigh(false);
+    setRecord(null);
     startLevel(true);
   }, [startLevel]);
 
@@ -406,7 +409,8 @@ export default function PacMan() {
   const chaseTarget = useCallback((g: GhostE): Pt => {
     const p = pacRef.current;
     const pacCell = { x: Math.round(p.x), y: Math.round(p.y) };
-    if (modeRef.current === "scatter" && Math.random() < 0) return SCATTER_CORNERS[g.id]; // 占位分支
+    // 巡逻阶段真的奔四角（原版节奏：散开窗 5s 内脱离贴身追击，制造喘息）
+    if (modeRef.current === "scatter") return SCATTER_CORNERS[g.id];
     if (g.id === 0) return pacCell;
     if (g.id === 1) return { x: pacCell.x + p.dir.x * 4, y: pacCell.y + p.dir.y * 4 };
     if (g.id === 2) {
@@ -520,6 +524,7 @@ export default function PacMan() {
     } catch {
       setNewHigh(false);
     }
+    if (scoreRef.current > 0) submitRecord("pacman", "desc", scoreRef.current).then(setRecord);
   }, []);
 
   const die = useCallback(() => {
@@ -730,6 +735,11 @@ export default function PacMan() {
                 <p className="text-sm font-bold text-[var(--color-text)]">游戏结束</p>
                 <p className="text-xs text-[var(--color-text-muted)] tabular-nums">得分 {score} · 关卡 {level}</p>
                 {newHigh && <p className="text-xs font-semibold text-[var(--color-accent)]">🎉 新的最高分！</p>}
+                {record && (
+                  <p className="text-[11px] text-[var(--color-text-subtle)]">
+                    {record.cloud ? "☁ 云端十佳" : "本地十佳"}：{record.rank > 0 ? `第 ${record.rank} 名` : "未上榜"}
+                  </p>
+                )}
                 <button
                   onClick={resetGame}
                   className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors"

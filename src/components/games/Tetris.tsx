@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CORAL, DUSTY, GOLD, AMBER, boardColors } from "./palette";
+import { submitRecord, type RecordResult } from "./records";
 
 /**
  * 俄罗斯方块（弹窗内对局）。
@@ -87,6 +88,7 @@ export default function Tetris() {
   const [nextKey, setNextKey] = useState<PieceKey>("I");
   const [high, setHigh] = useState(0);
   const [newHigh, setNewHigh] = useState(false);
+  const [record, setRecord] = useState<RecordResult | null>(null);
 
   phaseRef.current = phase;
 
@@ -197,6 +199,7 @@ export default function Tetris() {
     } catch {
       setNewHigh(false);
     }
+    if (scoreRef.current > 0) submitRecord("tetris", "desc", scoreRef.current).then(setRecord);
   }, []);
 
   const lockPiece = useCallback(() => {
@@ -238,6 +241,7 @@ export default function Tetris() {
     setLines(0);
     setLevel(1);
     setNewHigh(false);
+    setRecord(null);
     spawnPiece();
     setPhase("running");
     draw();
@@ -453,6 +457,11 @@ export default function Tetris() {
                 </p>
                 {newHigh && (
                   <p className="text-xs font-semibold text-[var(--color-accent)]">🎉 新的最高分！</p>
+                )}
+                {record && (
+                  <p className="text-[11px] text-[var(--color-text-subtle)]">
+                    {record.cloud ? "☁ 云端十佳" : "本地十佳"}：{record.rank > 0 ? `第 ${record.rank} 名` : "未上榜"}
+                  </p>
                 )}
                 <button
                   onClick={resetGame}
