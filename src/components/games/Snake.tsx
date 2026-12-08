@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CORAL, boardColors } from "./palette";
-import { submitRecord, type RecordResult } from "./records";
+import ScoreBoard from "./ScoreBoard";
 
 /**
  * 贪吃蛇（弹窗内对局），渲染风格与 Tetris.tsx 一致（暖白棋盘 + 珊瑚红蛇身）。
@@ -53,7 +53,6 @@ export default function Snake() {
   const [level, setLevel] = useState(1);
   const [high, setHigh] = useState(0);
   const [newHigh, setNewHigh] = useState(false);
-  const [record, setRecord] = useState<RecordResult | null>(null);
 
   phaseRef.current = phase;
 
@@ -145,7 +144,6 @@ export default function Snake() {
     } catch {
       setNewHigh(false);
     }
-    if (scoreRef.current > 0) submitRecord("snake", "desc", scoreRef.current).then(setRecord);
   }, []);
 
   const step = useCallback(() => {
@@ -207,7 +205,6 @@ export default function Snake() {
     setLength(3);
     setLevel(1);
     setNewHigh(false);
-    setRecord(null);
     spawnFood();
     setPhase("running");
     draw();
@@ -355,17 +352,13 @@ export default function Snake() {
                 {newHigh && (
                   <p className="text-xs font-semibold text-[var(--color-accent)]">🎉 新的最高分！</p>
                 )}
-                {record && (
-                  <p className="text-[11px] text-[var(--color-text-subtle)]">
-                    {record.cloud ? "☁ 云端十佳" : "本地十佳"}：{record.rank > 0 ? `第 ${record.rank} 名` : "未上榜"}
-                  </p>
-                )}
                 <button
                   onClick={resetGame}
                   className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors"
                 >
                   再来一局
                 </button>
+                <ScoreBoard game="snake" dir="desc" value={score} />
               </>
             )}
           </div>

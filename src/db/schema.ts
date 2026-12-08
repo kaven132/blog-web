@@ -75,6 +75,17 @@ export const gameSaves = sqliteTable("game_saves", {
     .default(sql`(CURRENT_TIMESTAMP)`),
 });
 
+/** 内置小游戏公共十佳榜：所有访客可上榜（匿名填名字），每游戏只留前十（服务端插入后修剪） */
+export const builtinScores = sqliteTable("builtin_scores", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  game: text("game").notNull(), // 内置游戏 id（tetris/snake/2048/pacman/mines）
+  name: text("name").notNull(), // 展示名（≤12 字，匿名缺省）
+  score: integer("score").notNull(), // 分数（mines 为用时秒，升序榜）
+  createdAt: text("created_at")
+    .notNull()
+    .default(sql`(CURRENT_TIMESTAMP)`),
+});
+
 /** 相册：分类型存放照片的相册，封面取 photos 中的第一张 */
 export const galleries = sqliteTable("galleries", {
   id: integer("id").primaryKey({ autoIncrement: true }),

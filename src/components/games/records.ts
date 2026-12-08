@@ -1,99 +1,65 @@
 /**
- * 内置小游戏「十佳榜」—— 每局结束把成绩上报云端（复用 /api/game-save，键名 builtin-<游戏id>，
- * data 为 JSON base64），每人每游戏只保留前十名，入榜即挤掉原第十。
- * 未登录 / 离线时回落 localStorage 本地榜（同样的前十规则），联网后下局上报时云端与本地
- * 缓存按 (s,t) 去重合并，离线期的成绩随之补同步——不会丢。
- * 方向两类：分数类降序（tetris/snake/2048/pacman），扫雷用时升序（仅胜利上榜，mines）。
- * 调用方：结束时 submitRecord(...).then(setRecord)，遮罩里按返回值显示名次。
+ * 内置小游戏公共十佳榜（街机式）客户端助手 —— 配合 /api/builtin-score 使用。
+ * 榜单全局共享：所有访客可读；上榜时匿名填名字（记住上次名字），登录则用 kavenyyds 自动上榜。
+ * 扫雷用时升序且仅胜利局上榜，其余分数降序。UI 渲染在 ScoreBoard.tsx。
  */
 
-export interface RecordEntry {
-  s: number; // 成绩（分数类为分数；mines 为用时秒）
-  t: number; // 结束时间戳 ms（同分时先达成者靠前）
+export interface BoardEntry {
+  n: string; // 名字（≤12 字）
+  s: number; // 成绩（mines 为用时秒）
+  t: string; // 入榜时间（"YYYY-MM-DD HH:MM:SS"）
 }
 export type RecordDir = "desc" | "asc";
-export interface RecordResult {
-  rank: number; // 1-based；0 = 未进前十
-  cloud: boolean; // true = 已同步云端（登录且上报成功）；false = 本地榜口径
+
+export interface BoardState {
+  list: BoardEntry[];
+  authed: boolean;
+  name: string | null;
 }
 
-const sortList = (list: RecordEntry[], dir: RecordDir): RecordEntry[] =>
-  list.sort((a, b) => (dir === "desc" ? b.s - a.s || a.t - b.t : a.s - b.s || a.t - b.t));
-
-const b64encode = (s: string) => btoa(unescape(encodeURIComponent(s)));
-const b64decode = (s: string) => decodeURIComponent(escape(atob(s)));
-
-function parseList(raw: string): RecordEntry[] {
+/** 读上一次用过的名字（匿名上榜输入框预填） */
+export function lastName(): string {
   try {
-    const arr: unknown = JSON.parse(b64decode(raw));
-    if (!Array.isArray(arr)) return [];
-    return arr
-      .filter((e): e is { s: number; t: number } => {
-        if (typeof e !== "object" || e === null) return false;
-        const o = e as Record<string, unknown>;
-        return Number.isFinite(o.s) && Number.isFinite(o.t);
-      })
-      .map((e) => ({ s: e.s, t: e.t }));
+    return localStorage.getItem("builtin-name") || "";
   } catch {
-    return [];
+    return "";
+  }
+}
+export function saveName(name: string) {
+  try {
+    localStorage.setItem("builtin-name", name);
+  } catch {
+    /* ignore */
   }
 }
 
-const localKey = (game: string) => `builtin-records-${game}`;
-const readLocal = (game: string): RecordEntry[] => {
-  try {
-    const raw = localStorage.getItem(localKey(game));
-    return raw ? parseList(raw) : [];
-  } catch {
-    return [];
-  }
-};
-const writeLocal = (game: string, list: RecordEntry[]) => {
-  try {
-    localStorage.setItem(localKey(game), JSON.stringify(list));
-  } catch {
-    /* 隐私模式等拿不到就算了 */
-  }
-};
+export async function fetchBoard(game: string): Promise<BoardState> {
+  const r = await fetch(`/api/builtin-score?game=${encodeURIComponent(game)}`, {
+    headers: { Accept: "application/json" },
+  });
+  if (!r.ok) throw new Error("board-unavailable");
+  const j = (await r.json()) as { list?: BoardEntry[]; authed?: boolean; name?: string | null };
+  return { list: Array.isArray(j.list) ? j.list : [], authed: Boolean(j.authed), name: j.name ?? null };
+}
 
-/** 结束一局时上报：返回本次名次（榜 = 云端(或本地) ∪ 新成绩，排序后前十） */
-export async function submitRecord(game: string, dir: RecordDir, value: number): Promise<RecordResult> {
-  let cloud = false;
-  let list: RecordEntry[] = [];
-  try {
-    const r = await fetch(`/api/game-save?game=builtin-${game}`, { headers: { Accept: "application/json" } });
-    if (r.ok) {
-      const j = (await r.json()) as { data?: string | null };
-      const remote = j?.data ? parseList(j.data) : [];
-      // 与本地缓存合并（键 s:t 去重）——捞回离线期只落了本地的成绩
-      const byKey = new Map<string, RecordEntry>();
-      for (const e of [...remote, ...readLocal(game)]) byKey.set(`${e.s}:${e.t}`, e);
-      list = sortList([...byKey.values()], dir);
-      cloud = true;
-    }
-  } catch {
-    /* 离线/未登录 → 本地榜 */
-  }
-  if (!cloud) list = sortList(readLocal(game), dir);
+/** 上榜（提交后服务端修剪到前十）；rank = 1-based，0 = 未进前十 */
+export async function submitScore(game: string, name: string, score: number): Promise<number> {
+  const r = await fetch("/api/builtin-score", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ game, name, score }),
+  });
+  if (!r.ok) throw new Error("submit-failed");
+  const j = (await r.json()) as { rank?: number };
+  return j.rank ?? 0;
+}
 
-  const entry: RecordEntry = { s: value, t: Date.now() };
-  const merged = sortList([...list, entry], dir);
-  const idx = merged.indexOf(entry);
-  const top = merged.slice(0, 10);
-  const rank = idx >= 0 && idx < 10 ? idx + 1 : 0;
-
-  writeLocal(game, top);
-  if (cloud) {
-    try {
-      const r = await fetch("/api/game-save", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ game: `builtin-${game}`, data: b64encode(JSON.stringify(top)) }),
-      });
-      if (!r.ok) cloud = false; // 推送失败按本地榜口径显示（成绩仍在本地缓存，下局上报自愈）
-    } catch {
-      cloud = false;
-    }
+/** 客户端预判：本局成绩按当前榜单能否进前十（提交与否以此决定是否给匿名出输入框） */
+export function qualifies(value: number, list: BoardEntry[], dir: RecordDir): boolean {
+  if (dir === "asc") {
+    const worst = list.length < 10 ? Infinity : Math.max(...list.map((e) => e.s));
+    return value < worst;
   }
-  return { rank, cloud };
+  const worst = list.length < 10 ? -Infinity : Math.min(...list.map((e) => e.s));
+  return value > worst;
 }

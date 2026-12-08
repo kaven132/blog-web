@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CELL_REVEALED, CORAL, DUSTY, AMBER } from "./palette";
-import { submitRecord, type RecordResult } from "./records";
+import ScoreBoard from "./ScoreBoard";
 
 /**
  * 扫雷（弹窗内对局）：9×9 / 10 雷的经典入门盘。
@@ -79,7 +79,6 @@ export default function Minesweeper() {
   const [flags, setFlags] = useState(0);
   const [bestTime, setBestTime] = useState<number | null>(null);
   const [newRecord, setNewRecord] = useState(false);
-  const [record, setRecord] = useState<RecordResult | null>(null);
   const [explodedAt, setExplodedAt] = useState<{ r: number; c: number } | null>(null);
   const phaseRef = useRef<Phase>("ready");
   phaseRef.current = phase;
@@ -137,8 +136,6 @@ export default function Minesweeper() {
         setNewRecord(true);
       }
     } catch { /* ignore */ }
-    // 用时榜（升序，越快越好）仅胜利局上榜
-    submitRecord("mines", "asc", secondsAtWin).then(setRecord);
     return true;
   }, []);
 
@@ -210,7 +207,6 @@ export default function Minesweeper() {
     setFlags(0);
     setExplodedAt(null);
     setNewRecord(false);
-    setRecord(null);
   }, []);
 
   // 长按插旗（触屏）：pointerdown 起 350ms 计时
@@ -319,17 +315,13 @@ export default function Minesweeper() {
                 <p className="text-sm font-bold text-[var(--color-text)]">🎉 全部安全格已翻开！</p>
                 <p className="text-xs text-[var(--color-text-muted)] tabular-nums">用时 {seconds}s</p>
                 {newRecord && <p className="text-xs font-semibold text-[var(--color-accent)]">🏆 新的最佳用时！</p>}
-                {record && (
-                  <p className="text-[11px] text-[var(--color-text-subtle)]">
-                    {record.cloud ? "☁ 云端用时十佳" : "本地用时十佳"}：{record.rank > 0 ? `第 ${record.rank} 名` : "未上榜"}
-                  </p>
-                )}
                 <button
                   onClick={resetGame}
                   className="px-4 py-1.5 text-xs font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors"
                 >
                   再来一局
                 </button>
+                <ScoreBoard game="mines" dir="asc" value={seconds} label="用时十佳" />
               </>
             ) : (
               <>
