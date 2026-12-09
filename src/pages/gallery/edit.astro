@@ -3,13 +3,18 @@ import Layout from "../../layouts/Layout.astro";
 import { db } from "../../db";
 import { galleries, galleryPhotos } from "../../db/schema";
 import { asc, eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, authState } from "../../lib/auth";
 import { parseCategoryPath, GALLERY_CATEGORY_SUGGESTIONS } from "../../lib/gallery-categories";
 
 export const prerender = false;
 
-if (!isAuthed(Astro.cookies.get(AUTH_COOKIE)?.value)) {
+// 相册编辑：内容编辑权限（超管或获授权编辑者）
+const st = authState(Astro.cookies.get(AUTH_COOKIE)?.value);
+if (!st) {
   return Astro.redirect("/login?next=" + encodeURIComponent(Astro.url.pathname + Astro.url.search));
+}
+if (!st.canManage) {
+  return Astro.redirect("/");
 }
 
 // ?id=N 为编辑模式；缺省为新建模式

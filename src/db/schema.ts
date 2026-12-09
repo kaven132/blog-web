@@ -55,10 +55,28 @@ export const profile = sqliteTable("profile", {
     .default(sql`(CURRENT_TIMESTAMP)`),
 });
 
-/** 登录凭证（单行）：在「账户设置」页改过密码后落库，未设置时登录回退 env / 默认密码 */
+/** 登录账户（多账户）：id=1 恒为超管 kavenyyds；canNsfw/canManage 由超管在账户管理页逐账户授予 */
+export const users = sqliteTable("users", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  account: text("account").notNull().unique(), // 2~20 位小写字母开头的登录名
+  passwordHash: text("password_hash").notNull(), // scrypt: "<salt hex>:<hash hex>"
+  role: text("role").notNull().default("user"), // 'admin'（唯一超管）| 'user'
+  canNsfw: integer("can_nsfw", { mode: "boolean" }).notNull().default(false), // 能否访问 NSFW 区
+  canManage: integer("can_manage", { mode: "boolean" }).notNull().default(false), // 能否上传/编辑内容
+  avatar: text("avatar").default(""), // 头像（base64 data URL，未启用则按账号首字母显示）
+  tokenVersion: integer("token_version").notNull().default(1), // +1 即踢掉该账户全部会话
+  createdAt: text("created_at")
+    .notNull()
+    .default(sql`(CURRENT_TIMESTAMP)`),
+  updatedAt: text("updated_at")
+    .notNull()
+    .default(sql`(CURRENT_TIMESTAMP)`),
+});
+
+/** 旧单管理员凭证表（已由 users 取代，保留仅作迁移溯源，代码不再读写） */
 export const credentials = sqliteTable("credentials", {
   id: integer("id").primaryKey().default(1),
-  passwordHash: text("password_hash").notNull(), // scrypt: "<salt hex>:<hash hex>"
+  passwordHash: text("password_hash").notNull(),
   updatedAt: text("updated_at")
     .notNull()
     .default(sql`(CURRENT_TIMESTAMP)`),

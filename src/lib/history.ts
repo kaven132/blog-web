@@ -3,15 +3,17 @@ import { sqlite } from "../db";
 export type BrowseKind = "post" | "gallery" | "game";
 
 /**
- * 浏览历史采集：仅登录用户记录（单管理员 user_id=1），详情页 SSR 渲染时调用。
- * (user_id, kind, ref_id) 唯一 —— 重复浏览 upsert 置顶并刷新标题；容量由表上的 AFTER INSERT 触发器封顶（最近 200 条）。
+ * 浏览历史采集：仅登录用户记录（多账户各自隔离，userId 由调用方从 cookie 解出），详情页 SSR 渲染时调用。
+ * (user_id, kind, ref_id) 唯一 —— 重复浏览 upsert 置顶并刷新标题；容量由表上的 AFTER INSERT 触发器封顶（每用户最近 200 条）。
+ * userId 为 null（匿名）直接跳过。
  */
-export function trackBrowse(kind: BrowseKind, refId: string | number, title: string, url: string): void {
+export function trackBrowse(userId: number | null, kind: BrowseKind, refId: string | number, title: string, url: string): void {
+  if (!userId) return;
   try {
     sqlite.prepare(
-      `INSERT INTO browse_history (user_id, kind, ref_id, title, url) VALUES (1, ?, ?, ?, ?)
+      `INSERT INTO browse_history (user_id, kind, ref_id, title, url) VALUES (?, ?, ?, ?, ?)
        ON CONFLICT(user_id, kind, ref_id) DO UPDATE SET viewed_at = CURRENT_TIMESTAMP, title = excluded.title, url = excluded.url`
-    ).run(kind, String(refId), title, url);
+    ).run(userId, kind, String(refId), title, url);
   } catch (err) {
     // 历史记录失败不阻塞正文渲染
     console.error("[history] trackBrowse failed:", err instanceof Error ? err.message : err);

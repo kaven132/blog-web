@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { db } from "../../db";
 import { galleries, galleryPhotos } from "../../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, canManage } from "../../lib/auth";
 import { parseCategoryPath } from "../../lib/gallery-categories";
 
 export const prerender = false;
@@ -41,12 +41,12 @@ function parseBody(raw: unknown): { error: string } | Parsed {
 }
 
 const unauthorized = () =>
-  new Response(JSON.stringify({ error: "请先登录" }), { status: 401, headers: { "Content-Type": "application/json" } });
+  new Response(JSON.stringify({ error: "无内容管理权限" }), { status: 403, headers: { "Content-Type": "application/json" } });
 const bad = (error: string) =>
   new Response(JSON.stringify({ error }), { status: 400, headers: { "Content-Type": "application/json" } });
 
 export const POST: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
   const parsed = parseBody(await request.json().catch(() => null));
   if ("error" in parsed) return bad(parsed.error);
 
@@ -67,7 +67,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
 };
 
 export const PUT: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
   const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
   const id = Number(body?.id);
   if (!Number.isInteger(id) || id <= 0) return bad("无效的相册");
@@ -92,7 +92,7 @@ export const PUT: APIRoute = async ({ request, cookies }) => {
 };
 
 export const DELETE: APIRoute = async ({ cookies, url }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) return unauthorized();
   const id = Number(url.searchParams.get("id"));
   if (!Number.isInteger(id) || id <= 0) return bad("无效的相册");
   db.delete(galleries).where(eq(galleries.id, id)).run();

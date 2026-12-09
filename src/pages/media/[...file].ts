@@ -5,7 +5,7 @@ import path from "node:path";
 import { db } from "../../db";
 import { videos } from "../../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, nsfwOpen } from "../../lib/auth";
 
 export const prerender = false;
 
@@ -33,10 +33,10 @@ export const GET: APIRoute = async ({ params, request, cookies }) => {
   }
   if (!existsSync(full)) return new Response(null, { status: 404 });
 
-  // 隐私门禁：以 DB 登记为准（匿名 + 隐私视频 → 404）
+  // 隐私门禁：以 DB 登记为准（匿名/无 NSFW 权限账户/开关未开 + 隐私视频 → 404）
   const row = db.select({ isPrivate: videos.isPrivate }).from(videos).where(eq(videos.url, `/media/${name}`)).get();
   if (!row) return new Response(null, { status: 404 });
-  if (row.isPrivate && !isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
+  if (row.isPrivate && !nsfwOpen(cookies)) {
     return new Response(null, { status: 404 });
   }
 

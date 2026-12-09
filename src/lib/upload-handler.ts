@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import sharp from "sharp";
-import { AUTH_COOKIE, isAuthed } from "./auth";
+import { AUTH_COOKIE, canManage } from "./auth";
 
 const ALLOWED: Record<string, string> = {
   "image/png": "png",
@@ -22,9 +22,10 @@ export const MB = 1024 * 1024;
 export function createUploadHandler(maxSize: number): APIRoute {
   const maxMB = Math.round(maxSize / MB);
   return async ({ request, cookies }) => {
-    if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-      return new Response(JSON.stringify({ error: "请先登录" }), {
-        status: 401,
+    // 上传属于内容管理能力：超管或获授权编辑者
+    if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
+      return new Response(JSON.stringify({ error: "无内容管理权限" }), {
+        status: 403,
         headers: { "Content-Type": "application/json" },
       });
     }

@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { mkdirSync, appendFileSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { Readable } from "node:stream";
-import { AUTH_COOKIE, isAuthed } from "../../../lib/auth";
+import { AUTH_COOKIE, canManage } from "../../../lib/auth";
 
 export const prerender = false;
 
@@ -19,8 +19,8 @@ const EXT_BY_MIME: Record<string, string> = {
 };
 
 export const POST: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-    return new Response(JSON.stringify({ error: "请先登录" }), { status: 401, headers: { "Content-Type": "application/json" } });
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
+    return new Response(JSON.stringify({ error: "无内容管理权限" }), { status: 403, headers: { "Content-Type": "application/json" } });
   }
 
   const mime = (request.headers.get("content-type") || "").split(";")[0].trim();

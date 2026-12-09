@@ -11,20 +11,26 @@ interface AppShellProps {
   authed: boolean;
   userName?: string;
   userAvatar?: string;
+  /** 内容编辑权限（导航栏据此显隐「内容管理」入口） */
+  canManage?: boolean;
+  /** 超管（显示「账户管理」入口） */
+  isAdmin?: boolean;
+  /** NSFW 区权限（显隐设置里的 NSFW 开关） */
+  canNsfw?: boolean;
   /** 服务端拉好的天气（Layout 按站主城市查询），拉取失败或城市未登记时为 null 整卡隐藏 */
   weather?: WeatherProp | null;
 }
 
 const PAD = "px-4 sm:px-5 md:px-6 xl:px-8";
 
-export default function AppShell({ children, authed, userName, userAvatar, weather }: AppShellProps) {
+export default function AppShell({ children, authed, userName, userAvatar, canManage, isAdmin, canNsfw, weather }: AppShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
 
   return (
     // ≥xl 时锁定为满屏应用式布局：左栏（个人卡片+资讯）与右栏（页面内容）
     // 各自独立滚动，互不牵连；<xl 仍走普通文档流整页滚动
     <div className="min-h-screen flex flex-col xl:h-screen xl:overflow-hidden">
-      <TopNav onToggleSidebar={() => setSidebarOpen((v) => !v)} sidebarOpen={sidebarOpen} authed={authed} userName={userName} userAvatar={userAvatar} />
+      <TopNav onToggleSidebar={() => setSidebarOpen((v) => !v)} sidebarOpen={sidebarOpen} authed={authed} userName={userName} userAvatar={userAvatar} canManage={canManage} isAdmin={isAdmin} canNsfw={canNsfw} />
 
       {/* ── Body ── */}
       <div className={`flex-1 w-full max-w-[var(--spacing-container)] mx-auto ${PAD} py-6 lg:py-8 xl:min-h-0 xl:overflow-hidden`}>

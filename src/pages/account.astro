@@ -4,14 +4,15 @@ import AccountPanel from "../components/AccountPanel.tsx";
 import { db } from "../db";
 import { profile } from "../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../lib/auth";
+import { AUTH_COOKIE, authState } from "../lib/auth";
 
-// 登录守卫：未登录去登录页，登录后回跳本页
-const authed = isAuthed(Astro.cookies.get(AUTH_COOKIE)?.value);
-if (!authed) {
+// 登录守卫：未登录去登录页，登录后回跳本页（多账户各自管理自己的密码与权限查看）
+const st = authState(Astro.cookies.get(AUTH_COOKIE)?.value);
+if (!st) {
   return Astro.redirect("/login?next=/account");
 }
 
+// 站点形象（头像/资料）属于超管的公开档案；普通成员在此页只见身份徽标与密码修改
 const row = db.select().from(profile).where(eq(profile.id, 1)).get();
 const initial = {
   name: row?.name ?? "kaven",
@@ -24,17 +25,17 @@ const initial = {
 };
 ---
 
-<Layout title="账户设置" description="账户信息、头像与密码管理">
+<Layout title="账户设置" description="账户信息与密码管理">
   <div class="py-12 md:py-16">
     <header class="mb-8 animate-[slide-up_0.5s_ease-out_both]">
       <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-3">Account</p>
       <h1 class="text-3xl md:text-4xl font-bold tracking-[-0.02em]">账户设置</h1>
       <p class="mt-4 text-base text-[var(--color-text-muted)] leading-relaxed font-serif max-w-xl">
-        管理头像、个人资料与登录密码 —— 改完即时生效。
+        {st.role === "admin" ? "管理头像、站点形象与登录密码 —— 改完即时生效。" : "查看账户权限、修改登录密码。"}
       </p>
     </header>
     <div class="animate-[slide-up_0.5s_ease-out_both] [animation-delay:80ms]">
-      <AccountPanel client:load initial={initial} />
+      <AccountPanel client:load initial={initial} account={st.account} role={st.role} canNsfw={st.canNsfw} canManage={st.canManage} userAvatar={st.avatar} />
     </div>
   </div>
 </Layout>

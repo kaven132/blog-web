@@ -6,12 +6,17 @@ import { db } from "../../db";
 import { comments, posts, likes, galleries, galleryPhotos, galleryComments, galleryLikes, videos, videoLikes, videoComments } from "../../db/schema";
 import { desc, eq, sql, asc } from "drizzle-orm";
 import { parseTags, buildTagFacets } from "../../lib/tags";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, authState } from "../../lib/auth";
 import { formatDateCN } from "../../lib/datetime";
 import { parseCategoryPath, categoryLabel } from "../../lib/gallery-categories";
 
-if (!isAuthed(Astro.cookies.get(AUTH_COOKIE)?.value)) {
+// 内容管理：未登录去登录页；无内容编辑权限（canManage）送回首页
+const st = authState(Astro.cookies.get(AUTH_COOKIE)?.value);
+if (!st) {
   return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname)}`);
+}
+if (!st.canManage) {
+  return Astro.redirect("/");
 }
 
 const l1 = Astro.url.searchParams.get("l1") || "";

@@ -11,7 +11,7 @@ import { eq, and, lt, gt, desc, asc, sql } from "drizzle-orm";
 import { parseTags, getParentTag, getChildTags } from "../../lib/tags";
 import { renderMarkdown, extractHeadings } from "../../lib/markdown";
 import { formatDateCN, dbDateToISO } from "../../lib/datetime";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, authState } from "../../lib/auth";
 import { trackBrowse } from "../../lib/history";
 import { shouldCountView } from "../../lib/view-guard";
 import glossaryRaw from "../../data/glossary.json";
@@ -79,10 +79,8 @@ const formattedDate = formatDateCN(post.createdAt);
 // 目录（h2/h3）与字数、阅读时长
 const headings = extractHeadings(post.content);
 const contentHtml = renderMarkdown(post.content);
-// 浏览历史采集：仅登录用户记录（游客浏览不进历史）
-if (isAuthed(Astro.cookies.get(AUTH_COOKIE)?.value)) {
-  trackBrowse("post", post.slug, post.title, `/posts/${post.slug}`);
-}
+// 浏览历史采集：仅登录用户记录（多账户各自隔离，游客浏览不进历史）
+trackBrowse(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.userId ?? null, "post", post.slug, post.title, `/posts/${post.slug}`);
 const charCount = post.content.replace(/\s/g, "").length;
 const wordCountDisplay = charCount > 9999 ? `${(charCount / 10000).toFixed(1)} 万` : String(charCount);
 const readMinutes = Math.max(1, Math.ceil(charCount / 400));

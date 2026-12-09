@@ -16,7 +16,19 @@ const sectionTitle = "text-[11px] font-semibold tracking-[0.12em] uppercase text
 const inputClass =
   "w-full px-3 py-2 text-sm rounded-lg border border-[var(--color-border)] bg-[var(--color-bg)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/40 focus:outline-none focus:border-[var(--color-accent)] transition-all";
 
-export default function AccountPanel({ initial }: { initial: ProfileData }) {
+interface AccountPanelProps {
+  initial: ProfileData;
+  /** 当前登录账号与权限（服务端 authState 解出） */
+  account: string;
+  role: "admin" | "user";
+  canNsfw: boolean;
+  canManage: boolean;
+  /** 自己的头像（users.avatar，成员账户上传后由服务端下发） */
+  userAvatar?: string;
+}
+
+export default function AccountPanel({ initial, account, role, canNsfw, canManage, userAvatar = "" }: AccountPanelProps) {
+  const isAdmin = role === "admin";
   const [profile, setProfile] = useState(initial);
   const [form, setForm] = useState(initial);
   const [savingProfile, setSavingProfile] = useState(false);
@@ -52,10 +64,25 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
     [openCropper]
   );
 
-  // 裁切确认：上传成文件 → 写库 → 刷新整页（导航栏 / 侧边卡的头像和昵称同步）
+  // 裁切确认：超管走「文件上传 + 站点形象」老路；成员直接把裁切产物交给自己的账户头像端点。
+  // 两条路成功都整页刷新（导航栏/侧边卡/右上角头像同步）。
   const onCropConfirm = useCallback(async (dataUrl: string) => {
     setAvatarBusy(true);
     try {
+      if (!isAdmin) {
+        const res = await fetch("/api/account/avatar", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ data: dataUrl }),
+        });
+        if (res.ok) {
+          window.location.reload();
+          return;
+        }
+        setAvatarBusy(false);
+        setCropSrc(null);
+        return;
+      }
       let avatar: string;
       try {
         avatar = await uploadImageFile(dataUrl);
@@ -76,7 +103,7 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
     }
     setAvatarBusy(false);
     setCropSrc(null);
-  }, [profile]);
+  }, [profile, isAdmin]);
 
   const saveProfile = useCallback(async () => {
     setSavingProfile(true);
@@ -161,11 +188,19 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
       onClick={() => fileInputRef.current?.click()}
       title="拖拽或点击更换头像"
     >
-      {profile.avatar ? (
-        <img src={profile.avatar} alt="头像" className="w-full h-full object-cover" />
+      {isAdmin ? (
+        profile.avatar ? (
+          <img src={profile.avatar} alt="头像" className="w-full h-full object-cover" />
+        ) : (
+          <div className="w-full h-full bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center text-3xl font-bold">
+            {profile.name?.charAt(0)?.toUpperCase() || "?"}
+          </div>
+        )
+      ) : userAvatar ? (
+        <img src={userAvatar} alt="头像" className="w-full h-full object-cover" />
       ) : (
         <div className="w-full h-full bg-[var(--color-accent-muted)] text-[var(--color-accent)] flex items-center justify-center text-3xl font-bold">
-          {profile.name?.charAt(0)?.toUpperCase() || "?"}
+          {account.charAt(0).toUpperCase()}
         </div>
       )}
       <div className="absolute inset-0 bg-black/40 flex flex-col items-center justify-center opacity-0 hover:opacity-100 transition-opacity">
@@ -191,24 +226,41 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
         }}
       />
 
-      {/* ── 头像 + 账号概览 ── */}
+      {/* ── 账号概览（所有账户）：头像都可上传；站点形象编辑仅超管 ── */}
       <div className={`${cardClass} flex flex-col sm:flex-row items-center gap-5`}>
         {avatarBlock}
         <div className="flex-1 text-center sm:text-left">
-          <h2 className="text-lg font-bold text-[var(--color-text)]">{profile.name}</h2>
-          <p className="text-xs text-[var(--color-text-subtle)] mt-0.5">管理员 · {profile.city || "未设置城市"}</p>
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            disabled={avatarBusy}
-            className="mt-3 px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-hover)] transition-all disabled:opacity-50"
-          >
-            {avatarBusy ? "上传中…" : "更换头像"}
-          </button>
-          <p className="text-[10px] text-[var(--color-text-subtle)] mt-1.5">支持拖拽 / 点击上传，裁切后自动保存</p>
+          <h2 className="text-lg font-bold text-[var(--color-text)]">{isAdmin ? profile.name : account}</h2>
+          <p className="text-xs text-[var(--color-text-subtle)] mt-0.5">
+            {isAdmin ? `超级管理员 · ${profile.city || "未设置城市"}` : `成员账号：${account}`}
+          </p>
+          {!isAdmin && (
+            <div className="mt-2 flex flex-wrap gap-1.5 justify-center sm:justify-start">
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${canNsfw ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]" : "border border-[var(--color-border)] text-[var(--color-text-subtle)]"}`}>
+                NSFW 区 {canNsfw ? "已授权" : "未授权"}
+              </span>
+              <span className={`px-2 py-0.5 rounded-full text-[10px] font-medium ${canManage ? "bg-[var(--color-accent-muted)] text-[var(--color-accent)]" : "border border-[var(--color-border)] text-[var(--color-text-subtle)]"}`}>
+                内容编辑 {canManage ? "已授权" : "未授权"}
+              </span>
+            </div>
+          )}
+          {!isAdmin && (
+            <>
+              <button
+                onClick={() => fileInputRef.current?.click()}
+                disabled={avatarBusy}
+                className="mt-3 px-3.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-[var(--color-border-hover)] transition-all disabled:opacity-50"
+              >
+                {avatarBusy ? "上传中…" : "更换头像"}
+              </button>
+              <p className="text-[10px] text-[var(--color-text-subtle)] mt-1.5">裁切后自动保存到你的账户，右上角同步更新</p>
+            </>
+          )}
         </div>
       </div>
 
-      {/* ── 基本资料 ── */}
+      {/* ── 基本资料（站点形象，仅超管可编辑） ── */}
+      {isAdmin && (
       <div className={cardClass}>
         <p className={`${sectionTitle} mb-4`}>基本资料</p>
         <div className="space-y-3.5">
@@ -262,6 +314,7 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
           </div>
         </div>
       </div>
+      )}
 
       {/* ── 修改密码 ── */}
       <div className={cardClass}>
@@ -296,6 +349,11 @@ export default function AccountPanel({ initial }: { initial: ProfileData }) {
           </button>
         </div>
       </div>
+
+      {/* 裁切弹窗（此前从未挂载导致裁切上传静默失灵，本处补上） */}
+      {cropSrc && (
+        <AvatarCropModal src={cropSrc} onCancel={() => setCropSrc(null)} onConfirm={onCropConfirm} />
+      )}
     </div>
   );
 }

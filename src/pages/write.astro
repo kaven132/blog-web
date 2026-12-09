@@ -4,11 +4,15 @@ import { db } from "../db";
 import { posts } from "../db/schema";
 import { eq } from "drizzle-orm";
 import { PARENT_TAGS, parseTags } from "../lib/tags";
-import { AUTH_COOKIE, isAuthed } from "../lib/auth";
+import { AUTH_COOKIE, authState } from "../lib/auth";
 
-// Require auth（带 ?next 让 /login 登录成功后回到当前编辑页）
-if (!isAuthed(Astro.cookies.get(AUTH_COOKIE)?.value)) {
+// Require auth（带 ?next 让 /login 登录成功后回到当前编辑页）；内容编辑权限不足者送回首页
+const st = authState(Astro.cookies.get(AUTH_COOKIE)?.value);
+if (!st) {
   return Astro.redirect(`/login?next=${encodeURIComponent(Astro.url.pathname + Astro.url.search)}`);
+}
+if (!st.canManage) {
+  return Astro.redirect("/");
 }
 
 // Edit mode: /write?edit=<slug>

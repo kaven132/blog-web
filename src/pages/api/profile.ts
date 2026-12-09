@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { db } from "../../db";
 import { profile } from "../../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, isAdmin } from "../../lib/auth";
 
 const DEFAULTS = {
   name: "kaven",
@@ -27,11 +27,11 @@ export const GET: APIRoute = async () => {
   });
 };
 
-// PUT — update profile (auth required)
+// PUT — update profile（站点形象属超管专属，普通账户不可改）
 export const PUT: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-    return new Response(JSON.stringify({ error: "请先登录" }), {
-      status: 401,
+  if (!isAdmin(cookies.get(AUTH_COOKIE)?.value)) {
+    return new Response(JSON.stringify({ error: "仅超级管理员可修改站点形象" }), {
+      status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }

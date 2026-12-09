@@ -20,9 +20,15 @@ interface TopNavProps {
   userName?: string;
   /** 用户头像（/uploads/xxx 或 dataURL），空则回退首字母圆标 */
   userAvatar?: string;
+  /** 内容编辑权限（显隐「内容管理」入口） */
+  canManage?: boolean;
+  /** 超管（账户下拉显「账户管理」入口，身份标注为超级管理员） */
+  isAdmin?: boolean;
+  /** NSFW 区权限（无权限连设置里的 NSFW 开关都不显示） */
+  canNsfw?: boolean;
 }
 
-export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName = "kaven", userAvatar = "" }: TopNavProps) {
+export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName = "kaven", userAvatar = "", canManage = false, isAdmin = false, canNsfw = false }: TopNavProps) {
   const [loggedIn, setLoggedIn] = useState(authed);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [loginOpen, setLoginOpen] = useState(false);
@@ -372,8 +378,8 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
                     <span className="text-xs text-[var(--color-text-subtle)]">{eyeOn ? "开" : "关"}</span>
                   </button>
 
-                  {/* NSFW 开关：仅登录后有意义（匿名视角本来就看不到隐私内容），切换会刷新页面 */}
-                  {loggedIn && (
+                  {/* NSFW 开关：仅登录且有 canNsfw 权限的账户可见（无权限者连开关都不出现），切换会刷新页面 */}
+                  {loggedIn && canNsfw && (
                     <button
                       type="button"
                       onClick={() => applyNsfw(!nsfwOn)}
@@ -438,9 +444,11 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
 
             {loggedIn ? (
               <div className="flex items-center gap-2">
-                <a href="/admin" className="whitespace-nowrap px-3 py-1.5 text-sm font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors">
-                  内容管理
-                </a>
+                {canManage && (
+                  <a href="/admin" className="whitespace-nowrap px-3 py-1.5 text-sm font-medium rounded-lg bg-[var(--color-accent)] text-white hover:bg-[var(--color-accent-hover)] transition-colors">
+                    内容管理
+                  </a>
+                )}
                 <div className="relative" ref={dropdownRef}>
                   {/* 头像按钮：点击弹下拉（账户设置 / 退出登录）；有头像显示头像，无则回退首字母 */}
                   <button
@@ -458,7 +466,7 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
                     <div className="absolute right-0 top-full mt-2 w-44 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-xl shadow-lg overflow-hidden animate-[scale-in_0.15s_ease-out]">
                       <div className="px-4 py-3 border-b border-[var(--color-border)]">
                         <p className="text-sm font-semibold text-[var(--color-text)]">{userName}</p>
-                        <p className="text-[11px] text-[var(--color-text-subtle)] mt-0.5">管理员</p>
+                        <p className="text-[11px] text-[var(--color-text-subtle)] mt-0.5">{isAdmin ? "超级管理员" : "成员"}</p>
                       </div>
                       <a
                         href="/history"
@@ -470,6 +478,18 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
                         </svg>
                         浏览历史
                       </a>
+                      {isAdmin && (
+                        <a
+                          href="/admin/accounts"
+                          onClick={() => setDropdownOpen(false)}
+                          className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:bg-[var(--color-bg)] transition-colors text-left"
+                        >
+                          <svg className="w-3.5 h-3.5 flex-shrink-0" fill="none" stroke="currentColor" strokeWidth={1.8} viewBox="0 0 24 24">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M15 19.128a9.38 9.38 0 002.625.372 9.337 9.337 0 004.121-.952 4.125 4.125 0 00-7.533-2.493M15 19.128v-.003c0-1.113-.285-2.16-.786-3.07M15 19.128v.106A12.318 12.318 0 018.624 21c-2.331 0-4.512-.645-6.374-1.766l-.001-.109a6.375 6.375 0 0111.964-3.07M12 6.375a3.375 3.375 0 11-6.75 0 3.375 3.375 0 016.75 0zm8.25 2.25a2.625 2.625 0 11-5.25 0 2.625 2.625 0 015.25 0z" />
+                          </svg>
+                          账户管理
+                        </a>
+                      )}
                       <a
                         href="/account"
                         onClick={() => setDropdownOpen(false)}

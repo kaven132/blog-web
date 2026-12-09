@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { db } from "../../db";
 import { comments, posts, galleries, galleryComments, videos, videoComments } from "../../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, canManage } from "../../lib/auth";
 import { rateLimit } from "../../lib/rate-limit";
 
 export const POST: APIRoute = async ({ request, redirect, clientAddress }) => {
@@ -139,9 +139,9 @@ export const POST: APIRoute = async ({ request, redirect, clientAddress }) => {
   }
 };
 
-/** DELETE /api/comment?id= —— 删除评论（需登录）；顶层评论连带删除其下回复 */
+/** DELETE /api/comment?id= —— 删除评论（内容管理权限：超管或授权编辑者）；顶层评论连带删除其下回复 */
 export const DELETE: APIRoute = async ({ url, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
     return new Response(JSON.stringify({ error: "请先登录" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },

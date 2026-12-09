@@ -2,7 +2,7 @@ import type { APIRoute } from "astro";
 import { db } from "../../db";
 import { gameSaves } from "../../db/schema";
 import { eq } from "drizzle-orm";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, authState } from "../../lib/auth";
 
 export const prerender = false;
 
@@ -17,13 +17,13 @@ export const prerender = false;
 const GAME_ID = /^[a-z0-9_-]{1,40}$/i;
 const MAX_B64_LEN = 200_000;
 const B64 = /^[A-Za-z0-9+/=\r\n]+$/;
-/** 单管理员：credentials 恒一行（id=1），isAuthed 通过即为本人 */
-const USER_ID = 1;
 
 export const GET: APIRoute = async ({ cookies, url }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
+  const st = authState(cookies.get(AUTH_COOKIE)?.value);
+  if (!st) {
     return new Response(JSON.stringify({ error: "请先登录" }), { status: 401, headers: { "Content-Type": "application/json" } });
   }
+  const USER_ID = st.userId;
   const game = (url.searchParams.get("game") || "").trim();
   if (!GAME_ID.test(game)) {
     return new Response(JSON.stringify({ error: "无效的游戏标识" }), { status: 400, headers: { "Content-Type": "application/json" } });
@@ -36,9 +36,11 @@ export const GET: APIRoute = async ({ cookies, url }) => {
 };
 
 export const POST: APIRoute = async ({ cookies, request }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
+  const st = authState(cookies.get(AUTH_COOKIE)?.value);
+  if (!st) {
     return new Response(JSON.stringify({ error: "请先登录" }), { status: 401, headers: { "Content-Type": "application/json" } });
   }
+  const USER_ID = st.userId;
   const body = (await request.json().catch(() => null)) as { game?: string; data?: string } | null;
   const game = (body?.game || "").trim();
   const data = typeof body?.data === "string" ? body.data : "";

@@ -1,9 +1,10 @@
 import type { APIRoute } from "astro";
-import { AUTH_COOKIE, isAuthed, verifyPassword, savePassword } from "../../../lib/auth";
+import { AUTH_COOKIE, authState, verifyPassword, savePassword } from "../../../lib/auth";
 
-/** POST /api/account/password —— 修改登录密码（需登录；校验原密码；scrypt 落库） */
+/** POST /api/account/password —— 修改「自己」的登录密码（校验原密码；scrypt 落库） */
 export const POST: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
+  const st = authState(cookies.get(AUTH_COOKIE)?.value);
+  if (!st) {
     return new Response(JSON.stringify({ error: "请先登录" }), {
       status: 401,
       headers: { "Content-Type": "application/json" },
@@ -19,7 +20,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
         headers: { "Content-Type": "application/json" },
       });
     }
-    if (!verifyPassword(currentPassword)) {
+    if (!verifyPassword(st.account, currentPassword)) {
       return new Response(JSON.stringify({ error: "当前密码不正确" }), {
         status: 400,
         headers: { "Content-Type": "application/json" },
@@ -38,7 +39,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       });
     }
 
-    savePassword(newPassword);
+    savePassword(st.account, newPassword);
     return new Response(JSON.stringify({ ok: true }), {
       headers: { "Content-Type": "application/json" },
     });

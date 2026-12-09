@@ -1,7 +1,8 @@
 import type { APIRoute } from "astro";
-import { AUTH_COOKIE, ADMIN_ACCOUNT, verifyPassword, makeAuthToken } from "../../../lib/auth";
+import { AUTH_COOKIE, makeAuthToken, verifyPassword, getUserForLogin } from "../../../lib/auth";
 
 /**
+ * 多账户登录：按账号校验各自 scrypt 凭证（未知账号走哑哈希抹平时序）。
  * 登录失败限流：同一 IP 10 分钟内失败满 5 次，锁定 10 分钟。
  * 只存内存，重启即清零 —— 个人博客够用，部署到多实例时需换共享存储。
  */
@@ -29,12 +30,14 @@ export const POST: APIRoute = async ({ request, cookies, clientAddress }) => {
   }
 
   try {
-    const { account, password } = await request.json();
+    const { account: rawAccount, password } = await request.json();
+    const account = String(rawAccount ?? "").trim().toLowerCase();
 
-    // 密码校验优先走库内凭证（账户设置页改过），未改过回退 env / 默认
-    if (account === ADMIN_ACCOUNT && verifyPassword(password)) {
+    const row = verifyPassword(account, password) ? getUserForLogin(account) : null;
+
+    if (row) {
       attempts.delete(ip);
-      cookies.set(AUTH_COOKIE, makeAuthToken(), {
+      cookies.set(AUTH_COOKIE, makeAuthToken(row.account, row.tokenVersion), {
         httpOnly: true,
         // 本地 HTTP 调试保持 false；上了 HTTPS 用 COOKIE_SECURE=1 打开
         secure: process.env.COOKIE_SECURE === "1",

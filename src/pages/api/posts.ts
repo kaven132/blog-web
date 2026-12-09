@@ -4,13 +4,14 @@ import { posts } from "../../db/schema";
 import { eq, sql } from "drizzle-orm";
 import { resolveSlug, normalizeTags } from "../../lib/posts";
 import { extractUploadNames, removeUnreferenced } from "../../lib/uploads";
-import { AUTH_COOKIE, isAuthed } from "../../lib/auth";
+import { AUTH_COOKIE, canManage } from "../../lib/auth";
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   // Check auth
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-    return new Response(JSON.stringify({ error: "请先登录" }), {
-      status: 401,
+  // 内容管理权限（超管或获授权编辑者）
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
+    return new Response(JSON.stringify({ error: "无内容管理权限" }), {
+      status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -51,9 +52,10 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
 };
 
 export const PUT: APIRoute = async ({ request, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-    return new Response(JSON.stringify({ error: "请先登录" }), {
-      status: 401,
+  // 内容管理权限（超管或获授权编辑者）
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
+    return new Response(JSON.stringify({ error: "无内容管理权限" }), {
+      status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }
@@ -109,9 +111,10 @@ export const PUT: APIRoute = async ({ request, cookies }) => {
   }
 };
 export const DELETE: APIRoute = async ({ url, cookies }) => {
-  if (!isAuthed(cookies.get(AUTH_COOKIE)?.value)) {
-    return new Response(JSON.stringify({ error: "请先登录" }), {
-      status: 401,
+  // 内容管理权限（超管或获授权编辑者）
+  if (!canManage(cookies.get(AUTH_COOKIE)?.value)) {
+    return new Response(JSON.stringify({ error: "无内容管理权限" }), {
+      status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }
