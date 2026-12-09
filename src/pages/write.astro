@@ -22,6 +22,10 @@ const post = editSlug ? db.select().from(posts).where(eq(posts.slug, editSlug)).
 if (editing && !post) {
   return Astro.redirect("/write");
 }
+// 无 NSFW 权限的编辑者不可打开隐私文章的编辑页
+if (post?.isPrivate && !st.canNsfw) {
+  return Astro.redirect("/admin");
+}
 
 // Existing tags (up to 3 layers) used to build the tag tree: { l1: { l2: [l3...] } }
 const allPosts = db.select({ tags: posts.tags }).from(posts).all();
@@ -174,6 +178,15 @@ const pageTitle = editing ? "编辑文章" : "写文章";
           rows={2}
           class="w-full px-4 py-2.5 text-sm rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/50 focus:outline-none focus:border-[var(--color-accent)] transition-all resize-none"
         >{post?.excerpt ?? ""}</textarea>
+        <label class="mt-2 flex items-center gap-2 text-xs text-[var(--color-text-muted)] cursor-pointer select-none">
+          <input
+            type="checkbox"
+            name="is_private"
+            checked={Boolean(post?.isPrivate)}
+            class="w-4 h-4 accent-[var(--color-accent)]"
+          />
+          隐私文章（仅具有 NSFW 权限的登录账户可见，匿名与普通成员不可见）
+        </label>
       </div>
 
       <div>
@@ -523,6 +536,7 @@ const pageTitle = editing ? "编辑文章" : "写文章";
       content: formData.get("content"),
       tags: JSON.stringify(tagArray),
       coverImage: (formData.get("cover_image") as string) || null,
+      isPrivate: formData.get("is_private") === "on" ? 1 : 0,
     };
     if (editing) body.id = Number(postId);
 

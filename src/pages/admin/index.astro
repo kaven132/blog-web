@@ -33,11 +33,13 @@ const allPosts = db
     tags: posts.tags,
     coverImage: posts.coverImage,
     published: posts.published,
+    isPrivate: posts.isPrivate,
     createdAt: posts.createdAt,
   })
   .from(posts)
   .orderBy(desc(posts.createdAt))
   .all()
+  .filter((p) => st.canNsfw || !p.isPrivate) // 无 NSFW 权限的编辑者看不到隐私文章
   .map((p) => ({ ...p, tagList: parseTags(p.tags) }));
 
 const filtered = allPosts.filter((p) => {
@@ -74,14 +76,17 @@ const totalComments = db.select({ n: sql<number>`count(*)` }).from(comments).get
 const totalPosts = allPosts.filter((p) => p.published).length;
 const draftCount = allPosts.length - totalPosts;
 const topViewed = db
-  .select({ title: posts.title, slug: posts.slug, views: posts.views })
+  .select({ title: posts.title, slug: posts.slug, views: posts.views, isPrivate: posts.isPrivate })
   .from(posts)
   .where(eq(posts.published, true))
   .orderBy(desc(posts.views))
-  .limit(5)
-  .all();
+  .limit(20)
+  .all()
+  .filter((p) => st.canNsfw || !p.isPrivate)
+  .slice(0, 5);
 
-// 最新评论（管理）：联文章标题，倒序 20 条
+// 最新评论（管理）：联文章标题，倒序 20 条（无 NSFW 权限时剔掉隐私文章的评论）
+const visiblePostIds = new Set(allPosts.filter((p) => st.canNsfw || !p.isPrivate).map((p) => p.id));
 const recentComments = db
   .select({
     id: comments.id,
@@ -89,13 +94,16 @@ const recentComments = db
     content: comments.content,
     createdAt: comments.createdAt,
     parentId: comments.parentId,
+    postId: comments.postId,
     postTitle: posts.title,
   })
   .from(comments)
   .leftJoin(posts, eq(comments.postId, posts.id))
   .orderBy(desc(comments.createdAt))
-  .limit(20)
-  .all();
+  .limit(40) // 先多取再按可见性过滤，避免过滤后不足 20 条
+  .all()
+  .filter((c) => st.canNsfw || visiblePostIds.has(c.postId))
+  .slice(0, 20);
 
 // ── 评论 Tab 统计：回复数 / 今日新增 / 涉及文章 + 评论最多 Top5 ──
 const replyCount = db
@@ -117,25 +125,31 @@ const commentedPosts = db
   .from(comments)
   .get()?.n ?? 0;
 const commentTop = db
-  .select({ title: posts.title, slug: posts.slug, n: sql<number>`count(*)` })
+  .select({ title: posts.title, slug: posts.slug, isPrivate: posts.isPrivate, n: sql<number>`count(*)` })
   .from(comments)
   .leftJoin(posts, eq(comments.postId, posts.id))
   .groupBy(comments.postId)
   .orderBy(desc(sql`count(*)`))
-  .limit(5)
-  .all();
+  .limit(20)
+  .all()
+  .filter((p) => st.canNsfw || !p.isPrivate)
+  .slice(0, 5);
 
 // ── 相册 Tab 数据 ──
+// 无 NSFW 权限的编辑者：隐私相册整行不可见（列表/照片/统计/评论一律以此集合为准）
 const allGalleries = db
   .select()
   .from(galleries)
   .orderBy(asc(galleries.sort), asc(galleries.id))
   .all();
+const visibleGalleries = st.canNsfw ? allGalleries : allGalleries.filter((g) => !g.isPrivate);
+const visibleIds = new Set(visibleGalleries.map((g) => g.id));
 const allGalleryPhotos = db
   .select({ galleryId: galleryPhotos.galleryId, path: galleryPhotos.path })
   .from(galleryPhotos)
   .orderBy(asc(galleryPhotos.sort), asc(galleryPhotos.id))
-  .all();
+  .all()
+  .filter((p) => visibleIds.has(p.galleryId));
 const photosByGallery = new Map();
 for (const p of allGalleryPhotos) {
   let arr = photosByGallery.get(p.galleryId);
@@ -145,7 +159,7 @@ for (const p of allGalleryPhotos) {
   }
   arr.push(p.path);
 }
-const galleryData = allGalleries.map((g) => ({
+const galleryData = visibleGalleries.map((g) => ({
   id: g.id,
   title: g.title,
   category: g.category,
@@ -172,13 +186,16 @@ const recentGalleryComments = db
     content: galleryComments.content,
     createdAt: galleryComments.createdAt,
     parentId: galleryComments.parentId,
+    galleryId: galleryComments.galleryId,
     galleryTitle: galleries.title,
   })
   .from(galleryComments)
   .leftJoin(galleries, eq(galleryComments.galleryId, galleries.id))
   .orderBy(desc(galleryComments.createdAt))
-  .limit(20)
-  .all();
+  .limit(40) // 先多取再按可见性过滤（无 NSFW 权限时剔掉隐私相册的评论），避免不足 20 条
+  .all()
+  .filter((c) => st.canNsfw || visibleIds.has(c.galleryId))
+  .slice(0, 20);
 // 合并两种来源的最新评论（文章 + 相册），时间倒序取 20；target 供删除接口定向
 const recentAll = [
   ...recentComments.map((c) => ({ ...c, target: "post" })),
@@ -197,12 +214,14 @@ const recentAll = [
 
 // ── 相册浏览量 Top 5（与文章浏览量 Top 5 同款）──
 const topViewedGalleries = db
-  .select({ id: galleries.id, title: galleries.title, views: galleries.views })
+  .select({ id: galleries.id, title: galleries.title, views: galleries.views, isPrivate: galleries.isPrivate })
   .from(galleries)
   .where(sql`${galleries.views} > 0`)
   .orderBy(desc(galleries.views))
-  .limit(5)
-  .all();
+  .limit(20)
+  .all()
+  .filter((g) => st.canNsfw || !g.isPrivate)
+  .slice(0, 5);
 
 // ── 视频数据（管理 Tab，与相册 Tab 同构）──
 const videoData = db
@@ -211,7 +230,7 @@ const videoData = db
     title: videos.title,
     description: videos.description,
     poster: videos.poster,
-    isPrivate: !!videos.isPrivate,
+    isPrivate: videos.isPrivate, // 注意：不可写 !!column —— 布尔字面量会被 drizzle 当无效字段丢弃，行上恒 undefined
     views: videos.views,
     createdAt: videos.createdAt,
     likeCount: sql<number>`coalesce(${videoLikes.count}, 0)`,
@@ -220,7 +239,8 @@ const videoData = db
   .from(videos)
   .leftJoin(videoLikes, eq(videoLikes.videoId, videos.id))
   .orderBy(desc(videos.createdAt))
-  .all();
+  .all()
+  .filter((v) => st.canNsfw || !v.isPrivate); // 无 NSFW 权限的编辑者看不到隐私视频
 const videoCount = videoData.length;
 const videoLikeTotal = db
   .select({ v: sql<number>`coalesce(sum(${videoLikes.count}), 0)` })
@@ -232,12 +252,14 @@ const videoCommentTotal = db
   .get()?.n ?? 0;
 const videoViewTotal = videoData.reduce((s, v) => s + v.views, 0);
 const topViewedVideos = db
-  .select({ id: videos.id, title: videos.title, views: videos.views })
+  .select({ id: videos.id, title: videos.title, views: videos.views, isPrivate: videos.isPrivate })
   .from(videos)
   .where(sql`${videos.views} > 0`)
   .orderBy(desc(videos.views))
-  .limit(5)
-  .all();
+  .limit(20)
+  .all()
+  .filter((v) => st.canNsfw || !v.isPrivate)
+  .slice(0, 5);
 ---
 
 <Layout title="内容管理">
@@ -247,6 +269,7 @@ const topViewedVideos = db
       <div>
         <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-1">Admin</p>
         <h1 class="text-2xl font-bold tracking-[-0.01em]">内容管理</h1>
+        <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-1">Admin</p>
       </div>
       <a
         id="admin-header-action"

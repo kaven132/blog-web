@@ -1,7 +1,7 @@
 import type { APIRoute } from "astro";
 import { db } from "../db";
 import { posts, galleries, videos } from "../db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 export const prerender = false;
 
@@ -18,7 +18,8 @@ export const GET: APIRoute = async ({ url: site }) => {
   const postRows = db
     .select({ slug: posts.slug, updatedAt: posts.updatedAt })
     .from(posts)
-    .where(eq(posts.published, true))
+    // sitemap 面向爬虫（匿名视角）：隐私文章不进索引
+    .where(and(eq(posts.published, true), eq(posts.isPrivate, 0)))
     .all();
   const galleryRows = db
     .select({ id: galleries.id, createdAt: galleries.createdAt })

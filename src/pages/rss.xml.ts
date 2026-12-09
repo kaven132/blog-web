@@ -2,7 +2,7 @@ import rss from "@astrojs/rss";
 import type { APIRoute } from "astro";
 import { db } from "../db";
 import { posts } from "../db/schema";
-import { eq, desc } from "drizzle-orm";
+import { and, eq, desc } from "drizzle-orm";
 import { parseTags, getParentTag } from "../lib/tags";
 import { renderMarkdown } from "../lib/markdown";
 
@@ -28,7 +28,8 @@ export const GET: APIRoute = async (context) => {
       createdAt: posts.createdAt,
     })
     .from(posts)
-    .where(eq(posts.published, true))
+    // RSS 面向匿名订阅者：隐私文章不进订阅流
+    .where(and(eq(posts.published, true), eq(posts.isPrivate, 0)))
     .orderBy(desc(posts.createdAt))
     .all();
 

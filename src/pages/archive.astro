@@ -2,7 +2,8 @@
 import Layout from "../layouts/Layout.astro";
 import { db } from "../db";
 import { posts, galleries, videos } from "../db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { AUTH_COOKIE, authState } from "../lib/auth";
 import { parseTags, getParentTag } from "../lib/tags";
 
 export const prerender = false;
@@ -40,10 +41,13 @@ const toDateParts = (createdAt: string) => {
   };
 };
 
+// 隐私文章可见性：具有 NSFW 权限的登录账户可见，其余（含匿名）一律过滤
+const viewerNsfw = Boolean(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.canNsfw);
+
 const postItems: ArchiveItem[] = db
   .select({ title: posts.title, slug: posts.slug, createdAt: posts.createdAt, tags: posts.tags })
   .from(posts)
-  .where(eq(posts.published, true))
+  .where(and(eq(posts.published, true), viewerNsfw ? undefined : eq(posts.isPrivate, 0)))
   .all()
   .map((p) => ({
     kind: "post" as const,

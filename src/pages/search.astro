@@ -4,12 +4,15 @@ import PostCard from "../components/PostCard";
 import SearchBar from "../components/SearchBar";
 import { db, sqlite } from "../db";
 import { posts, likes, comments, galleries, galleryPhotos, galleryLikes, videos, videoLikes } from "../db/schema";
-import { eq, sql, inArray, desc } from "drizzle-orm";
+import { and, eq, sql, inArray, desc } from "drizzle-orm";
 import { formatDateShort } from "../lib/datetime";
+import { AUTH_COOKIE, authState } from "../lib/auth";
 
 export const prerender = false;
 
 // ── 全站搜索：文章（FTS/LIKE）+ 相册 + 视频（标题与描述子串），一次关键词三处命中 ──
+// 隐私文章仅具 NSFW 权限的登录账户可搜到（相册/视频本就只搜公开的）
+const viewerNsfw = Boolean(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.canNsfw);
 const searchQuery = Astro.url.searchParams.get("search") || "";
 const q = searchQuery.trim();
 const ql = q.toLowerCase();
@@ -55,7 +58,7 @@ if (q) {
       .prepare(
         `SELECT rowid AS id FROM posts_fts
          WHERE posts_fts MATCH ?
-           AND rowid IN (SELECT id FROM posts WHERE published = 1)
+           AND rowid IN (SELECT id FROM posts WHERE published = 1${viewerNsfw ? "" : " AND is_private = 0"})
          ORDER BY bm25(posts_fts, 8.0, 3.0, 1.0)`
       )
       .all(`"${ftsQuery.replace(/"/g, '""')}"`);
@@ -67,7 +70,7 @@ if (q) {
     }
   } else {
     postResults = postSelect()
-      .where(eq(posts.published, true))
+      .where(and(eq(posts.published, true), viewerNsfw ? undefined : eq(posts.isPrivate, 0)))
       .orderBy(desc(posts.createdAt))
       .all()
       .filter((p) => p.title.toLowerCase().includes(ql) || p.excerpt.toLowerCase().includes(ql) || p.tags.toLowerCase().includes(ql));

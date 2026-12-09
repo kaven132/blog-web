@@ -4,8 +4,12 @@ import PostCard from "../components/PostCard";
 import SearchBar from "../components/SearchBar";
 import { db } from "../db";
 import { posts, likes, comments, galleries, galleryPhotos, galleryLikes, videos, videoLikes } from "../db/schema";
-import { desc, eq, sql, asc, inArray } from "drizzle-orm";
+import { desc, eq, sql, asc, inArray, and } from "drizzle-orm";
 import { formatDateShort } from "../lib/datetime";
+import { AUTH_COOKIE, authState } from "../lib/auth";
+
+// 隐私文章可见性：具有 NSFW 权限的登录账户可见，其余（含匿名）一律过滤
+const viewerNsfw = Boolean(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.canNsfw);
 
 const recentPosts = db
   .select({
@@ -22,7 +26,7 @@ const recentPosts = db
   .from(posts)
   .leftJoin(likes, eq(likes.postId, posts.id))
   .leftJoin(comments, eq(comments.postId, posts.id))
-  .where(eq(posts.published, true))
+  .where(and(eq(posts.published, true), viewerNsfw ? undefined : eq(posts.isPrivate, 0)))
   .groupBy(posts.id)
   .orderBy(desc(posts.createdAt))
   .limit(3)

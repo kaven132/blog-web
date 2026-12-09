@@ -11,7 +11,7 @@ import { eq, and, lt, gt, desc, asc, sql } from "drizzle-orm";
 import { parseTags, getParentTag, getChildTags } from "../../lib/tags";
 import { renderMarkdown, extractHeadings } from "../../lib/markdown";
 import { formatDateCN, dbDateToISO } from "../../lib/datetime";
-import { AUTH_COOKIE, authState } from "../../lib/auth";
+import { AUTH_COOKIE, authState, nsfwOpen } from "../../lib/auth";
 import { trackBrowse } from "../../lib/history";
 import { shouldCountView } from "../../lib/view-guard";
 import glossaryRaw from "../../data/glossary.json";
@@ -27,6 +27,14 @@ const post = db.select().from(posts).where(eq(posts.slug, slug)).get();
 
 if (!post || !post.published) {
   return Astro.redirect("/404");
+}
+// 隐私文章：未登录送登录页（登录后回跳）；登录但无 NSFW 权限或开关未开 → 回首页（列表里本就看不到它）
+const viewerSt = authState(Astro.cookies.get(AUTH_COOKIE)?.value);
+if (post.isPrivate && !viewerSt) {
+  return Astro.redirect("/login?next=" + encodeURIComponent(`/posts/${slug}`));
+}
+if (post.isPrivate && !nsfwOpen(Astro.cookies)) {
+  return Astro.redirect("/");
 }
 
 // 浏览量：本次访问之前的累计值先读出来展示，随后 +1（并发下少许误差对博客无碍）；
@@ -80,7 +88,7 @@ const formattedDate = formatDateCN(post.createdAt);
 const headings = extractHeadings(post.content);
 const contentHtml = renderMarkdown(post.content);
 // 浏览历史采集：仅登录用户记录（多账户各自隔离，游客浏览不进历史）
-trackBrowse(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.userId ?? null, "post", post.slug, post.title, `/posts/${post.slug}`);
+trackBrowse(viewerSt?.userId ?? null, "post", post.slug, post.title, `/posts/${post.slug}`);
 const charCount = post.content.replace(/\s/g, "").length;
 const wordCountDisplay = charCount > 9999 ? `${(charCount / 10000).toFixed(1)} 万` : String(charCount);
 const readMinutes = Math.max(1, Math.ceil(charCount / 400));

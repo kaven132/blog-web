@@ -10,6 +10,7 @@ export const posts = sqliteTable("posts", {
   coverImage: text("cover_image"),
   tags: text("tags").notNull().default("[]"), // JSON array stored as text
   published: integer("published", { mode: "boolean" }).notNull().default(false),
+  isPrivate: integer("is_private").notNull().default(0), // 隐私文章：仅具 NSFW 权限的登录账户可见（开关需打开）
   views: integer("views").notNull().default(0), // 浏览量：详情页每次渲染 +1
   createdAt: text("created_at")
     .notNull()

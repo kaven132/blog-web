@@ -6,8 +6,12 @@ import TagFilter from "../../components/TagFilter.astro";
 import Pagination from "../../components/Pagination.astro";
 import { db, sqlite } from "../../db";
 import { posts, likes, comments } from "../../db/schema";
-import { eq, desc, sql } from "drizzle-orm";
+import { and, eq, desc, sql } from "drizzle-orm";
 import { parseTags, buildTagFacets } from "../../lib/tags";
+import { AUTH_COOKIE, authState } from "../../lib/auth";
+
+// 隐私文章可见性：具有 NSFW 权限的登录账户可见，其余（含匿名）一律过滤
+const viewerNsfw = Boolean(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.canNsfw);
 
 const searchQuery = Astro.url.searchParams.get("search") || "";
 const q = searchQuery.trim();
@@ -25,7 +29,7 @@ if (ftsQuery) {
               bm25(posts_fts, 8.0, 3.0, 1.0) AS rank
        FROM posts_fts
        WHERE posts_fts MATCH ?
-         AND rowid IN (SELECT id FROM posts WHERE published = 1)
+         AND rowid IN (SELECT id FROM posts WHERE published = 1${viewerNsfw ? "" : " AND is_private = 0"})
        ORDER BY rank`
     )
     .all(`"${ftsQuery.replace(/"/g, '""')}"`);
@@ -73,7 +77,7 @@ const allPosts = db
   .from(posts)
   .leftJoin(likes, eq(likes.postId, posts.id))
   .leftJoin(comments, eq(comments.postId, posts.id))
-  .where(eq(posts.published, true))
+  .where(and(eq(posts.published, true), viewerNsfw ? undefined : eq(posts.isPrivate, 0)))
   .groupBy(posts.id)
   .orderBy(desc(posts.createdAt))
   .all()

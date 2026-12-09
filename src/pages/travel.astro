@@ -3,18 +3,20 @@ import Layout from "../layouts/Layout.astro";
 import TravelMap from "../components/TravelMap";
 import { db } from "../db";
 import { posts } from "../db/schema";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
+import { AUTH_COOKIE, authState } from "../lib/auth";
 import { parseTags } from "../lib/tags";
 import { TRAVEL_CITIES } from "../lib/travel-cities";
 import { dbDateToISO } from "../lib/datetime";
 
 export const prerender = false;
 
-// 旅游线文章：标签含「旅游」的已发布文章，按时间倒序
+// 旅游线文章：标签含「旅游」的已发布文章，按时间倒序（隐私文章仅 NSFW 权限账户可见）
+const viewerNsfw = Boolean(authState(Astro.cookies.get(AUTH_COOKIE)?.value)?.canNsfw);
 const travelPosts = db
   .select({ title: posts.title, slug: posts.slug, createdAt: posts.createdAt, tags: posts.tags })
   .from(posts)
-  .where(eq(posts.published, true))
+  .where(and(eq(posts.published, true), viewerNsfw ? undefined : eq(posts.isPrivate, 0)))
   .all()
   .map((p) => ({ ...p, tagList: parseTags(p.tags) }))
   .filter((p) => p.tagList.includes("旅游"))

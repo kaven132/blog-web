@@ -4,7 +4,7 @@ import { posts } from "../../db/schema";
 import { eq, sql } from "drizzle-orm";
 import { resolveSlug, normalizeTags } from "../../lib/posts";
 import { extractUploadNames, removeUnreferenced } from "../../lib/uploads";
-import { AUTH_COOKIE, canManage } from "../../lib/auth";
+import { AUTH_COOKIE, authState, canManage } from "../../lib/auth";
 
 export const POST: APIRoute = async ({ request, cookies, redirect }) => {
   // Check auth
@@ -37,6 +37,7 @@ export const POST: APIRoute = async ({ request, cookies, redirect }) => {
       tags: normalizeTags(tags),
       coverImage: coverImage || null,
       published: true,
+      isPrivate: body.isPrivate === 1 || body.isPrivate === true ? 1 : 0,
     }).run();
 
     return new Response(JSON.stringify({ ok: true, slug: finalSlug }), {
@@ -78,6 +79,14 @@ export const PUT: APIRoute = async ({ request, cookies }) => {
         headers: { "Content-Type": "application/json" },
       });
     }
+    // 隐私文章的编辑权同观看权：无 NSFW 权限的编辑者不可改
+    const viewer = authState(cookies.get(AUTH_COOKIE)?.value);
+    if (existing.isPrivate && !viewer?.canNsfw) {
+      return new Response(JSON.stringify({ error: "无权限编辑隐私文章" }), {
+        status: 403,
+        headers: { "Content-Type": "application/json" },
+      });
+    }
 
     const finalSlug = resolveSlug(title, slug, Number(id));
 
@@ -92,6 +101,7 @@ export const PUT: APIRoute = async ({ request, cookies }) => {
         content,
         tags: normalizeTags(tags),
         coverImage: coverImage || null,
+        isPrivate: body.isPrivate === 1 || body.isPrivate === true ? 1 : 0,
         updatedAt: sql`(CURRENT_TIMESTAMP)`,
       })
       .where(eq(posts.id, Number(id)))
@@ -131,6 +141,14 @@ export const DELETE: APIRoute = async ({ url, cookies }) => {
   if (!existing) {
     return new Response(JSON.stringify({ error: "文章不存在" }), {
       status: 404,
+      headers: { "Content-Type": "application/json" },
+    });
+  }
+  // 隐私文章的删除权同观看权：无 NSFW 权限的编辑者不可删
+  const viewer = authState(cookies.get(AUTH_COOKIE)?.value);
+  if (existing.isPrivate && !viewer?.canNsfw) {
+    return new Response(JSON.stringify({ error: "无权限删除隐私文章" }), {
+      status: 403,
       headers: { "Content-Type": "application/json" },
     });
   }
