@@ -24,6 +24,8 @@ let video: { id: number; title: string; description: string; url: string; poster
 if (isEdit) {
   video = db.select().from(videos).where(eq(videos.id, id)).get();
   if (!video) return Astro.redirect("/videos");
+  // 无 NSFW 权限的编辑者不可打开隐私视频的编辑页
+  if (video.isPrivate && !st.canNsfw) return Astro.redirect("/admin?tab=videos");
 }
 const vid = isEdit ? video!.id : 0;
 ---

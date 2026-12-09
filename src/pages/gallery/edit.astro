@@ -21,11 +21,13 @@ if (!st.canManage) {
 const id = Number(Astro.url.searchParams.get("id"));
 const isEdit = Number.isInteger(id) && id > 0;
 
-let gallery: { id: number; title: string; category: string; description: string } | undefined;
+let gallery: { id: number; title: string; category: string; description: string; isPrivate: number } | undefined;
 let photos: string[] = [];
 if (isEdit) {
   gallery = db.select().from(galleries).where(eq(galleries.id, id)).get();
   if (!gallery) return Astro.redirect("/admin?tab=galleries");
+  // 无 NSFW 权限的编辑者不可打开隐私相册的编辑页
+  if (gallery.isPrivate && !st.canNsfw) return Astro.redirect("/admin?tab=galleries");
   photos = db
     .select({ path: galleryPhotos.path })
     .from(galleryPhotos)
