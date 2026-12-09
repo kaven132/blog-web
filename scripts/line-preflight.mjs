@@ -5,7 +5,8 @@
  *
  * 用法（仓库根目录）：
  *   export NODE_OPTIONS= && E:/devtools/nodejs/node.exe scripts/line-preflight.mjs --key=books    # 书籍线
- *   export NODE_OPTIONS= && E:/devtools/nodejs/node.exe scripts/line-preflight.mjs --key=plugins  # AI 工具线
+ *   export NODE_OPTIONS= && E:/devtools/nodejs/node.exe scripts/line-preflight.mjs --key=plugins  # 旧模型线（历史台账只读）
+ *   export NODE_OPTIONS= && E:/devtools/nodejs/node.exe scripts/line-preflight.mjs --key=robots   # 机器人介绍线（2026-12-03 起）
  * 可选 --memory-tail=<字符数>（默认 1800）
  *
  * 输出：单行 JSON。字段：
@@ -32,6 +33,15 @@ const LINES = {
     slugPrefix: "deepseek",
     memoryId: "a21c40ac-7e30-4084-be78-2704f63ab1fb",
   },
+  // 2026-12-03 起本线改版为「每日一款机器人介绍」：独立 slug 前缀 + 独立去重金属 robots，
+  // 与历史模型文（deepseek-* / models 键）彻底分开；memoryId 仍是同一条自动化。
+  robots: {
+    slugPrefix: "robot",
+    memoryId: "a21c40ac-7e30-4084-be78-2704f63ab1fb",
+    // 本线与旧模型线共用 memory.md，但执行记忆是 prepend（最新在最上）：
+    // 模型线沿用读末尾的历史行为，机器人线改读顶部，才拿得到自己刚写的记录。
+    memoryHead: true,
+  },
 };
 
 const args = process.argv.slice(2);
@@ -40,7 +50,7 @@ const memoryTailLen = Number(args.find((a) => a.startsWith("--memory-tail="))?.s
 
 const line = LINES[key];
 if (!line) {
-  console.error("--key 必须是 books 或 plugins");
+  console.error("--key 必须是 books、plugins 或 robots");
   process.exit(2);
 }
 
@@ -72,7 +82,7 @@ try {
     path.join(ROOT, ".workbuddy", "memory", "automations", line.memoryId, "memory.md"),
     "utf8",
   );
-  memoryTail = buf.slice(-memoryTailLen);
+  memoryTail = line.memoryHead ? buf.slice(0, memoryTailLen) : buf.slice(-memoryTailLen);
 } catch {
   memoryTail = "(执行记忆文件不存在)";
 }
