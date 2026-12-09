@@ -19,6 +19,7 @@ __pycache__/
 # ── 内容与流水线私有产物（只留本地，不进仓库）──
 # 发文流水线台账与文章草稿（书单/旅游/游戏三线）
 scripts/_posted.json
+scripts/_posted.json.bak-*
 scripts/_travel-state.json
 scripts/_game-state.json
 scripts/_game/
