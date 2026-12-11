@@ -44,7 +44,7 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
   const [hasTTS, setHasTTS] = useState(false);
   const [ttsLabel, setTtsLabel] = useState("听全文");
   const [ttsRate, setTtsRate] = useState("1x");
-  const [ttsVoices, setTtsVoices] = useState([]);
+  const [ttsVoices, setTtsVoices] = useState<Array<{ uri: string; label: string }>>([]);
   const [ttsVoice, setTtsVoice] = useState("");
   // 阅读偏好：正文字号 / 字体风格 / 护眼模式
   const [fontSize, setFontSize] = useState("normal");
@@ -73,28 +73,29 @@ export default function TopNav({ onToggleSidebar, sidebarOpen, authed, userName 
 
   // 音色列表：普通话与粤语各保留一女一男，共四个选项。
   // 按音色名推断性别（微软官方中文音色命名规律），每组优先女声在前。
-  const LANG_LABEL = { "zh-cn": "普通话", "zh-hk": "粤语" };
+  const LANG_LABEL: Record<string, string> = { "zh-cn": "普通话", "zh-hk": "粤语" };
   const FEMALE_RE = /xiaoxiao|huihui|yaoyao|hiumaan|hiugaai|hsiaoyu|meijia/i;
   const MALE_RE = /kangkang|yunxi|yunjian|yunyang|wanlung|danny/i;
   useEffect(() => {
     if (!("speechSynthesis" in window)) return;
     const load = () => {
-      const groups = {};
+      const groups: Record<string, SpeechSynthesisVoice[]> = {};
       for (const v of window.speechSynthesis.getVoices()) {
         const langKey = v.lang.toLowerCase().replace("_", "-").split("-")[0] === "zh" ? v.lang.toLowerCase().replace("_", "-") : "";
         if (!LANG_LABEL[langKey]) continue;
         (groups[langKey] = groups[langKey] || []).push(v);
       }
-      const out = [];
+      const out: Array<{ uri: string; label: string }> = [];
       for (const langKey of Object.keys(LANG_LABEL)) {
         const g = (groups[langKey] || []).slice(0, 4);
         const female = g.find((v) => FEMALE_RE.test(v.name));
         const male = g.find((v) => v !== female && !FEMALE_RE.test(v.name));
-        [female && { v: female, gd: "女声" }, male && { v: male, gd: "男声" }]
-          .filter(Boolean)
-          .forEach(({ v, gd }) => {
-            out.push({ uri: v.voiceURI || v.name, label: `${LANG_LABEL[langKey]} · ${gd}` });
-          });
+        const picks: Array<{ v: SpeechSynthesisVoice; gd: string }> = [];
+        if (female) picks.push({ v: female, gd: "女声" });
+        if (male) picks.push({ v: male, gd: "男声" });
+        picks.forEach(({ v, gd }) => {
+          out.push({ uri: v.voiceURI || v.name, label: `${LANG_LABEL[langKey]} · ${gd}` });
+        });
       }
       setTtsVoices(out.filter((v, i, arr) => arr.findIndex((x) => x.label === v.label) === i));
     };

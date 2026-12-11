@@ -27,11 +27,9 @@ const orderFor = (game: string) =>
   GAMES[game].dir === "asc" ? asc(builtinScores.score) : desc(builtinScores.score);
 
 function cleanName(raw: unknown): string {
-  const s = String(raw ?? "")
-    .replace(/[\u0000-\u001f\u007f]/g, "")
-    .trim()
-    .slice(0, 12);
-  return s || "匿名";
+  // 按码点（Array.from）截断：slice 按 UTF-16 码元切会把 emoji/扩展字符拦腰切成乱码
+  const chars = Array.from(String(raw ?? "").replace(/[\u0000-\u001f\u007f]/g, "").trim());
+  return chars.slice(0, 12).join("") || "匿名";
 }
 
 const top10 = (game: string) =>

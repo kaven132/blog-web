@@ -60,18 +60,19 @@ const rootComments = postComments.filter((c) => c.parentId === null);
 const repliesOf = (id: number) => postComments.filter((c) => c.parentId === id);
 const authorOf = (id: number | null) => postComments.find((c) => c.id === id)?.author;
 
-// 相邻文章（按发布时间，仅已发布）
+// 相邻文章（按发布时间，仅已发布）；隐私文章对无 NSFW 视野的访问者不出现（与列表/视频相邻导航同规则）
+const hidePrivatePost = !nsfwOpen(Astro.cookies);
 const prevPost = db
   .select({ title: posts.title, slug: posts.slug })
   .from(posts)
-  .where(and(eq(posts.published, true), lt(posts.createdAt, post.createdAt)))
+  .where(and(eq(posts.published, true), lt(posts.createdAt, post.createdAt), hidePrivatePost ? eq(posts.isPrivate, 0) : undefined))
   .orderBy(desc(posts.createdAt))
   .limit(1)
   .get();
 const nextPost = db
   .select({ title: posts.title, slug: posts.slug })
   .from(posts)
-  .where(and(eq(posts.published, true), gt(posts.createdAt, post.createdAt)))
+  .where(and(eq(posts.published, true), gt(posts.createdAt, post.createdAt), hidePrivatePost ? eq(posts.isPrivate, 0) : undefined))
   .orderBy(asc(posts.createdAt))
   .limit(1)
   .get();
