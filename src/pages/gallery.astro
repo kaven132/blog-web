@@ -312,13 +312,26 @@ const sortTabs = [
             >
               <div class="relative h-48 bg-[var(--color-bg)] border-b border-[var(--color-border)] overflow-hidden">
                 {g.cover ? (
-                  <img
-                    src={sizedImgSrc(g.cover, 640)}
-                    alt={`${g.title} 封面`}
-                    data-covers={g.covers.length > 1 ? JSON.stringify(g.covers.map((p) => sizedImgSrc(p, 640))) : undefined}
-                    class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
-                    loading="lazy"
-                  />
+                  <div
+                    class="absolute inset-0 transition-transform duration-500 group-hover:scale-[1.04]"
+                    data-hoverset={g.covers.length > 1 ? JSON.stringify(g.covers.map((p) => sizedImgSrc(p, 640))) : undefined}
+                  >
+                    {/* 底层封面（covers[0]）；多封面时上方叠 2 张透明层，悬浮轮播 = 层间透明度交叉淡化 */}
+                    <img
+                      src={sizedImgSrc(g.cover, 640)}
+                      alt={`${g.title} 封面`}
+                      class="absolute inset-0 w-full h-full object-cover transition-opacity duration-[1000ms] ease-in-out"
+                      loading="lazy"
+                    />
+                    {g.covers.slice(1, 3).map((p) => (
+                      <img
+                        data-hover-img
+                        alt=""
+                        aria-hidden="true"
+                        class="absolute inset-0 w-full h-full object-cover opacity-0 transition-opacity duration-[1000ms] ease-in-out"
+                      />
+                    ))}
+                  </div>
                 ) : (
                   <div class="absolute inset-0 flex items-center justify-center text-4xl opacity-20" aria-hidden="true">🖼️</div>
                 )}
@@ -408,38 +421,56 @@ const sortTabs = [
     }
 
     <script data-astro-rerun>
-      // 封面 hover 轮播：悬浮卡片时在封面图前 3 张间自动循环，移出复位（仅悬停设备生效）
+      // 封面 hover 轮播（平滑版）：悬浮卡片时在封面图前几张间交叉淡化循环，移出淡回封面。
+      // 层间切换走 CSS opacity 过渡（合成器渲染不掉帧）；先解码再淡入防闪白；
+      // 仅悬停设备生效；prefers-reduced-motion 用户不做轮播（保持静态封面）。
       (() => {
         if (!window.matchMedia("(hover: hover)").matches) return;
-        document.querySelectorAll("[data-covers]").forEach((img) => {
+        const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        // 每张完整停留 1.5s 再用 1s 淡化 → 淡化起点的周期间隔 = 1500 + 1000
+        const HOVER_INTERVAL = 2500;
+        document.querySelectorAll("[data-hoverset]").forEach((wrap) => {
           let covers = [];
           try {
-            covers = JSON.parse(img.dataset.covers || "[]");
+            covers = JSON.parse(wrap.dataset.hoverset || "[]");
           } catch {}
           if (covers.length < 2) return;
+          const base = wrap.querySelector("img:not([data-hover-img])"); // covers[0]（服务端已带 src）
+          const extras = Array.from(wrap.querySelectorAll("img[data-hover-img]")); // covers[1..]
+          const layers = [base, ...extras];
+          if (!base || extras.length === 0) return;
           let timer = null;
           let i = 0;
           let preloaded = false;
-          img.addEventListener("mouseenter", () => {
+          const show = (idx) => layers.forEach((im, k) => im && im.classList.toggle("opacity-0", k !== idx));
+          wrap.addEventListener("mouseenter", () => {
+            if (reduced) return; // 减少动态偏好：保持静态封面，不轮播
             if (!preloaded) {
+              covers.forEach((s, k) => {
+                if (k > 0 && extras[k - 1] && !extras[k - 1].src) extras[k - 1].src = s; // 悬浮时才装载上层，省带宽
+              });
               covers.forEach((s) => {
                 const im = new Image();
                 im.src = s;
-              });
+              }); // 预热缓存
               preloaded = true;
             }
             timer = setInterval(() => {
               i = (i + 1) % covers.length;
-              img.src = covers[i];
-            }, 800);
+              const target = i === 0 ? base : extras[i - 1];
+              if (!target) return;
+              // 解码完成再淡入，避免淡到一张还没就绪的图
+              const ready = target.decode ? target.decode() : Promise.resolve();
+              ready.then(() => show(i)).catch(() => show(i));
+            }, HOVER_INTERVAL);
           });
-          img.addEventListener("mouseleave", () => {
+          wrap.addEventListener("mouseleave", () => {
             if (timer) {
               clearInterval(timer);
               timer = null;
             }
             i = 0;
-            img.src = covers[0];
+            show(0); // 交叉淡回封面
           });
         });
       })();

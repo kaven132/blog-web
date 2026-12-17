@@ -146,14 +146,25 @@ const sortUrl = (key: string, nextOrder: string) => {
                   <img
                     src={v.poster}
                     alt={`${v.title} 封面`}
-                    class="absolute inset-0 w-full h-full object-cover transition-transform duration-500 group-hover:scale-[1.04]"
+                    class="absolute inset-0 w-full h-full object-cover transition-[opacity,transform] duration-500 group-hover:scale-[1.04]"
+                    data-poster
                     loading="lazy"
                   />
-                ) : (
-                  <video class="absolute inset-0 w-full h-full object-cover" src={v.url} preload="metadata" muted playsinline></video>
-                )}
+                ) : null}
+                {/* 悬浮预览：封面之上叠静音视频层，悬浮淡入播放前 10 秒。
+                    有封面的卡 src 首次悬浮才装载（省带宽）；无封面的卡直接装载并
+                    preload=metadata 露出首帧（否则列表上是纯黑框）。 */}
+                <video
+                  data-preview
+                  data-src={v.url}
+                  src={v.poster ? undefined : v.url}
+                  muted
+                  playsinline
+                  preload={v.poster ? "none" : "metadata"}
+                  class={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${v.poster ? "opacity-0" : ""}`}
+                ></video>
                 <span class="absolute inset-0 flex items-center justify-center">
-                  <span class="w-12 h-12 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-white text-xl group-hover:scale-110 transition-transform" aria-hidden="true">▶</span>
+                  <span data-play class="w-12 h-12 rounded-full bg-black/50 backdrop-blur flex items-center justify-center text-white text-xl group-hover:scale-110 transition-[transform,opacity] duration-500 opacity-100" aria-hidden="true">▶</span>
                 </span>
                 {v.isPrivate && (
                   <span class="absolute top-3 left-3 inline-flex items-center gap-1 rounded-full bg-black/60 backdrop-blur px-2.5 py-1 text-[11px] font-medium text-white">
@@ -194,5 +205,65 @@ const sortUrl = (key: string, nextOrder: string) => {
         </div>
       )
     }
+
+    <script data-astro-rerun>
+      // 视频卡片悬浮预览：静音播放前 10 秒（封面淡出→视频淡入），到点淡回封面；移出/切页即停。
+      // src 首次悬浮才装载（Range 流式拉取，只拖前 10 秒的量）；一次只允许一张卡在播。
+      (() => {
+        if (!window.matchMedia("(hover: hover)").matches) return;
+        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+        const PREVIEW_SECONDS = 10;
+        let active = null; // 当前正在预览的 <video>
+
+        const stop = (v) => {
+          if (!v) return;
+          v.pause();
+          try { v.currentTime = 0; } catch {}
+          v.classList.add("opacity-0");
+          const card = v.closest(".group");
+          const poster = card && card.querySelector("[data-poster]");
+          if (poster) poster.classList.remove("opacity-0");
+          const playBtn = card && card.querySelector("[data-play]");
+          if (playBtn) playBtn.classList.remove("opacity-0"); // 预览结束恢复播放按钮
+          if (active === v) active = null;
+        };
+
+        document.querySelectorAll("video[data-preview]").forEach((v) => {
+          const card = v.closest(".group");
+          const poster = card && card.querySelector("[data-poster]");
+          v.addEventListener("timeupdate", () => {
+            if (v.currentTime >= PREVIEW_SECONDS) stop(v); // 预览到点：淡回封面
+          });
+          v.addEventListener("error", () => {
+            v.dataset.failed = "1"; // 加载失败本会话不再尝试，回落封面
+            stop(v);
+          });
+          card.addEventListener("mouseenter", () => {
+            if (v.dataset.failed === "1") return;
+            if (active && active !== v) stop(active);
+            if (!v.src) v.src = v.dataset.src;
+            v.muted = true;
+            try { v.currentTime = 0; } catch {}
+            active = v;
+            const p = v.play();
+            if (p && p.catch) {
+              p.then(() => {
+                if (poster) poster.classList.add("opacity-0");
+                v.classList.remove("opacity-0");
+                const playBtn = card && card.querySelector("[data-play]");
+                if (playBtn) playBtn.classList.add("opacity-0"); // 预览播放中隐藏播放按钮
+              }).catch(() => {
+                stop(v);
+              });
+            }
+          });
+          card.addEventListener("mouseleave", () => stop(v));
+        });
+
+        document.addEventListener("visibilitychange", () => {
+          if (document.visibilityState === "hidden") stop(active);
+        });
+      })();
+    </script>
   </article>
 </Layout>
