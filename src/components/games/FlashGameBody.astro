@@ -11,6 +11,9 @@ interface Props {
 }
 const { game, ruffleVersion } = Astro.props;
 
+/** 无存档款按约定 solName 以 _none 结尾：不渲染存档同步栏，启动时也不做云端查询 */
+const hasSave = !game.solName.endsWith("_none");
+
 /** 解析 SWF 头的舞台尺寸（twips -> px）：播放器比例按各游戏实际舞台走，
  *  硬编码 4:3 会让非 4:3 游戏（如 maisa 600×600）在全屏时左右留大白边 */
 function swfStage(path: string): { w: number; h: number } | null {
@@ -50,16 +53,23 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
       </a>
     </header>
 
-    <!-- 存档同步栏（页面仅登录可见，进度随账号走；data-* 供脚本读取游戏标识） -->
+    <!-- 存档同步栏（页面仅登录可见，进度随账号走；data-* 供脚本读取游戏标识）。
+         无存档款（_none）只渲染提示行，不渲染同步按钮，脚本也跳过云端逻辑 -->
     <div id="sync-bar" class="mb-4 flex items-center gap-2 flex-wrap text-sm" data-game={game.id} data-sol={game.solName} data-fonts={JSON.stringify(game.fonts ?? [])} data-defaultfonts={JSON.stringify(game.defaultFonts ?? {})} data-renderer={game.deviceFontRenderer || ""}>
-      <span id="sync-status" class="text-[var(--color-text-subtle)] font-mono text-xs">存档同步：初始化…</span>
-      <span class="flex-1"></span>
-      <button type="button" id="btn-upload" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">上传存档</button>
-      <button type="button" id="btn-restore" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">从云端恢复</button>
-      <button type="button" id="btn-download" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">下载 .sol</button>
-      <label class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors cursor-pointer">
-        导入 .sol<input type="file" id="file-import" accept=".sol" class="hidden" />
-      </label>
+      {hasSave ? (
+        <>
+          <span id="sync-status" class="text-[var(--color-text-subtle)] font-mono text-xs">存档同步：初始化…</span>
+          <span class="flex-1"></span>
+          <button type="button" id="btn-upload" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">上传存档</button>
+          <button type="button" id="btn-restore" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">从云端恢复</button>
+          <button type="button" id="btn-download" class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors">下载 .sol</button>
+          <label class="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--color-border)] text-[var(--color-text-muted)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)]/40 transition-colors cursor-pointer">
+            导入 .sol<input type="file" id="file-import" accept=".sol" class="hidden" />
+          </label>
+        </>
+      ) : (
+        <span id="sync-status" class="text-[var(--color-text-subtle)] font-mono text-xs">本作无存档功能 —— 即点即玩，无需云同步</span>
+      )}
     </div>
 
     <!-- 播放控制：音量 / 双全屏 -->
@@ -117,6 +127,8 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
     const GAME_FONTS = (() => { try { return JSON.parse(bar ? bar.dataset.fonts || "[]" : "[]"); } catch { return []; } })();
     const SOL_EXT = "/" + SOL_NAME;
     const authed = document.getElementById("btn-upload") !== null;
+    // 无存档款（solName _none 结尾）：游戏不写 SharedObject，跳过云端逻辑与同步栏交互
+    const HAS_SAVE = Boolean(SOL_NAME) && !SOL_NAME.endsWith("_none");
     const statusEl = document.getElementById("sync-status");
     const setStatus = (t) => { if (statusEl) statusEl.textContent = "存档同步：" + t; };
     if (!GAME_ID || !SOL_NAME) { setStatus("配置缺失"); return; }
@@ -143,10 +155,9 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
       for (const k of solKeyCandidates()) localStorage.setItem(k, b64);
     };
 
-    // ── 存档归属标记：登录态强制以云端档为准覆盖本地；未登录遇到其他账号残留即清空，保证账号间进度隔离 ──
+    // ── 存档归属标记：登录态强制以云端档为准覆盖本地（标记只区分「登录/匿名」，云端始终是权威方）──
     const SOL_OWNER = SOL_NAME + "#owner";
     const setOwner = (o) => localStorage.setItem(SOL_OWNER, o);
-    const getOwner = () => localStorage.getItem(SOL_OWNER);
     const clearLocalSol = () => {
       const ks = [];
       for (let i = 0; i < localStorage.length; i++) {
@@ -178,19 +189,21 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
         body: JSON.stringify({ game: GAME_ID, data: b64 }),
       });
 
-    // 启动顺序：先同步云端（登录时云端档强制生效），再启动 Ruffle —— 保证游戏首屏读到的就是当前账号的档
+    // 启动顺序：先同步云端（登录时云端档强制生效），再启动 Ruffle —— 保证游戏首屏读到的就是当前账号的档。
+    // 无存档款（HAS_SAVE=false）跳过云端逻辑，静态提示行已在 markup 渲染
     const boot = async () => {
+      if (!HAS_SAVE) { await startRuffle(); return; }
       if (authed) {
         try {
           const cloud = await cloudGet();
           if (cloud && cloud.data) {
             writeLocalSol(cloud.data);
             lastSynced = cloud.data;
-            setOwner("admin");
+            setOwner("authed");
             setStatus("已同步账号存档（" + cloud.size + " 字节）");
           } else if (cloud) {
             clearLocalSol();
-            setOwner("admin");
+            setOwner("authed");
             setStatus("账号暂无存档 —— 已初始化空白进度");
           } else {
             setStatus("云端状态获取失败");
@@ -199,12 +212,14 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
           setStatus("云端状态获取失败");
         }
       } else {
-        if (getOwner() !== "anon") {
-          clearLocalSol();
-          setOwner("anon");
-        }
+        // 页面登录墙保证不会走到这里；防御性保留提示（cookie 过期边缘场景下云端查询会 401 走失败分支）
         setStatus("未登录 —— 游玩进度保存在本浏览器，登录后云同步到账号");
       }
+      await startRuffle();
+    };
+
+    // ── Ruffle 启动（等待运行时就绪 + 挂载 + 字体/音量初始化）──
+    const startRuffle = async () => {
 
       // 启动 Ruffle
       try {
@@ -244,7 +259,7 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
 
     // ── 自动上传：定期 + 离开页面时，本地档与上次同步不一致就推 ──
     const uploadIfChanged = async () => {
-      if (!authed) return false;
+      if (!authed || !HAS_SAVE) return false;
       const local = findLocalSol();
       if (!local || !local.data || local.data === lastSynced) return false;
       try {
@@ -262,15 +277,16 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
 
     // ── 崩溃自动恢复：Ruffle nightly 偶发核心递归崩溃（Maximum call stack size exceeded，
     // 结局画廊回放/特定场景触发，实例随后死锁白屏）。捕获后自动刷新恢复；
-    // sessionStorage 防循环刷新（一次会话只自动恢复一次，再崩则转手动提示）。──
+    // 防循环刷新 key 按游戏隔离（一次会话内每款游戏只自动恢复一次，再崩则转手动提示）。──
+    const CRASH_KEY = "ruffle-crash-reloaded:" + GAME_ID;
     window.addEventListener("error", (e) => {
       const msg = String((e && e.message) || "");
       if (!/Maximum call stack size exceeded/i.test(msg)) return;
-      if (sessionStorage.getItem("ruffle-crash-reloaded")) {
+      if (sessionStorage.getItem(CRASH_KEY)) {
         setStatus("模拟器遇到已知缺陷崩溃了 —— 请手动刷新页面恢复");
         return;
       }
-      sessionStorage.setItem("ruffle-crash-reloaded", "1");
+      sessionStorage.setItem(CRASH_KEY, "1");
       setStatus("模拟器遇到已知缺陷，正在自动恢复…");
       setTimeout(() => location.reload(), 1000);
     });
@@ -332,9 +348,11 @@ const stageAspect = stageDim ? `${stageDim.w} / ${stageDim.h}` : "4 / 3";
       btnOsFs.textContent = document.fullscreenElement ? "退出屏幕全屏" : "屏幕全屏";
     });
 
-    setInterval(uploadIfChanged, 60000);
-    window.addEventListener("beforeunload", () => { uploadIfChanged(); });
-    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") uploadIfChanged(); });
+    if (HAS_SAVE) {
+      setInterval(uploadIfChanged, 60000);
+      window.addEventListener("beforeunload", () => { uploadIfChanged(); });
+      document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") uploadIfChanged(); });
+    }
 
     // ── 手动按钮 ──
     document.getElementById("btn-upload")?.addEventListener("click", async () => {
