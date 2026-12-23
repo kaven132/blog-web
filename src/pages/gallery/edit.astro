@@ -99,7 +99,10 @@ const gameId = isEdit ? gallery!.id : 0;
       <div>
         <div class="flex items-center justify-between mb-1.5">
           <label class="block text-sm font-medium text-[var(--color-text)]">照片（顺序即浏览顺序）</label>
-          <span id="gal-photo-count" class="text-xs text-[var(--color-text-subtle)]"></span>
+          <span class="flex items-center gap-2">
+            <span id="gal-photo-count" class="text-xs text-[var(--color-text-subtle)]"></span>
+            <button id="gal-clear" type="button" class="hidden text-xs font-medium text-red-400 hover:text-red-500 transition-colors">一键清空</button>
+          </span>
         </div>
         <div id="gal-photos" class="flex flex-wrap gap-3" data-photos={JSON.stringify(photos)}></div>
         <label class="gal-add mt-3 inline-flex items-center justify-center gap-1 px-4 py-2 text-xs font-semibold rounded-lg border border-dashed border-[var(--color-border)] text-[var(--color-text-subtle)] hover:text-[var(--color-accent)] hover:border-[var(--color-accent)] cursor-pointer transition-colors">
@@ -121,8 +124,8 @@ const gameId = isEdit ? gallery!.id : 0;
   </article>
 
   <style is:global>
-    #gal-photos .gal-thumb { position: relative; }
-    #gal-photos .gal-thumb img { height: 88px; width: auto; border-radius: 8px; display: block; border: 1px solid var(--color-border); }
+    #gal-photos .gal-thumb { position: relative; width: 118px; }
+    #gal-photos .gal-thumb img { width: 118px; height: 88px; object-fit: cover; border-radius: 8px; display: block; border: 1px solid var(--color-border); }
     #gal-photos .gal-thumb .gal-x { position: absolute; top: -7px; right: -7px; width: 20px; height: 20px; border-radius: 9999px; background: var(--color-accent); color: #fff; font-size: 12px; line-height: 20px; text-align: center; }
     #gal-photos .gal-thumb button[disabled] { opacity: 0.3; cursor: default; }
   </style>
@@ -138,62 +141,194 @@ const gameId = isEdit ? gallery!.id : 0;
       const saveBtn = document.getElementById("gal-save");
       const delBtn = document.getElementById("gal-del");
       const uploadInput = document.getElementById("gal-upload");
+      const clearBtn = document.getElementById("gal-clear");
       if (!photosEl || !countEl || !hint || !saveBtn || !uploadInput) return;
 
       // 照片列表：SSR 初始注入（编辑模式），纯路径数组
       const photosEl2 = document.querySelector("[data-photos]");
       let photos = photosEl2 ? JSON.parse(photosEl2.dataset.photos || "[]") : [];
 
+      // ── 草稿持久化（sessionStorage）：{ list: 路径数组, thumbs: { 路径: 迷你缩略图 dataURL } }。
+      // 每次列表变化即写入，页面意外刷新后已上传的照片一张不丢且缩略图秒显；保存/删除成功后清除 ──
+      const DRAFT_KEY = isEdit ? "galdraft:" + GAME_ID : "galdraft:new";
+      const THUMBS = {}; // path -> 缩略图 dataURL（本会话上传时生成；刷新后随草稿恢复）
+      const persist = () => {
+        try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ list: photos, thumbs: THUMBS })); } catch { /* ignore */ }
+      };
+      const clearDraft = () => {
+        try { sessionStorage.removeItem(DRAFT_KEY); } catch { /* ignore */ }
+      };
+      try {
+        const draft = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || "null");
+        if (Array.isArray(draft)) photos = draft; // 旧格式兼容：纯路径数组
+        else if (draft && Array.isArray(draft.list)) {
+          photos = draft.list;
+          Object.assign(THUMBS, draft.thumbs || {});
+        }
+      } catch { /* ignore */ }
+      const srcOf = (p) => THUMBS[p] || p;
+
       const setHint = (t) => { hint.textContent = t; hint.classList.remove("hidden"); };
       const esc = (s) => String(s).replace(/[&<>"']/g, (m) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]));
 
-      const render = () => {
+      const updateCount = () => {
         countEl.textContent = photos.length ? photos.length + " 张" : "尚未上传";
-        photosEl.innerHTML = photos.map((p, j) => `
-          <div class="gal-thumb" data-j="${j}">
-            <img src="${esc(p)}" alt="" loading="lazy" />
+        if (clearBtn) clearBtn.classList.toggle("hidden", photos.length === 0);
+      };
+      const renumber = () => {
+        photosEl.querySelectorAll(".gal-thumb").forEach((node, i) => {
+          node.dataset.j = String(i);
+          node.querySelectorAll("[data-j]").forEach((el) => (el.dataset.j = String(i)));
+          const mvBtns = node.querySelectorAll('[data-act="mv"]');
+          if (mvBtns[0]) mvBtns[0].disabled = i === 0;
+          if (mvBtns[1]) mvBtns[1].disabled = i === photos.length - 1;
+        });
+        persist();
+      };
+      const thumbHtml = (p, j) => `
+          <div class="gal-thumb" data-j="${j}" data-path="${esc(p)}">
+            <img src="${esc(srcOf(p))}" alt="" loading="lazy" decoding="async" />
             <button type="button" class="gal-x" data-act="rm" data-j="${j}" aria-label="删除这张">×</button>
             <div class="mt-1 flex justify-center gap-1 text-xs text-[var(--color-text-subtle)]">
               <button type="button" data-act="mv" data-j="${j}" data-d="-1" aria-label="前移" ${j === 0 ? "disabled" : ""}>←</button>
               <button type="button" data-act="mv" data-j="${j}" data-d="1" aria-label="后移" ${j === photos.length - 1 ? "disabled" : ""}>→</button>
             </div>
-          </div>`).join("");
+          </div>`;
+      // 全量重建只在初始化/恢复草稿时用；运行期一律走增量 DOM——缩略图 img 不重建就不会重复解码大图
+      const render = () => {
+        photosEl.innerHTML = photos.map((p, j) => thumbHtml(p, j)).join("");
+        renumber();
+      };
+      const addThumb = (p) => {
+        photosEl.insertAdjacentHTML("beforeend", thumbHtml(p, photos.length - 1));
+        updateCount();
+        persist();
       };
 
       photosEl.addEventListener("click", (ev) => {
         const el = ev.target.closest("[data-act]");
         if (!el) return;
         const j = Number(el.dataset.j);
-        if (el.dataset.act === "rm") photos.splice(j, 1);
-        else {
+        const node = photosEl.querySelectorAll(".gal-thumb")[j];
+        if (el.dataset.act === "rm") {
+          photos.splice(j, 1);
+          node.remove();
+        } else {
           const d = Number(el.dataset.d);
           const t = photos[j];
           photos[j] = photos[j + d];
           photos[j + d] = t;
+          if (d === -1) node.previousElementSibling.before(node);
+          else if (node.nextElementSibling) node.nextElementSibling.after(node);
         }
-        render();
+        renumber();
       });
 
+      // 一键清空：移除全部照片（已上传的文件保留在服务器，仅从本相册列表移除）
+      clearBtn?.addEventListener("click", () => {
+        if (uploading) { setHint("上传进行中，请稍后再清空"); return; }
+        if (!photos.length) return;
+        if (!confirm(`确定清空全部 ${photos.length} 张照片？（已上传的文件不会删除，可重新上传）`)) return;
+        for (const p of photos) delete THUMBS[p];
+        photos.length = 0;
+        photosEl.innerHTML = "";
+        renumber();
+        setHint("已清空全部照片，可重新选择上传");
+      });
+
+      // ── 上传批次：顺序逐张 + 逐张进度 + 单张失败不中止（失败项自动重试一轮）──
+      // 百兆像素照片的服务端 WebP 编码是 CPU 大头，单路顺序上传避免并发互抢核
+      let uploading = false;
+      const onUnloadGuard = (e) => {
+        if (uploading) { e.preventDefault(); e.returnValue = ""; }
+      };
+      window.addEventListener("beforeunload", onUnloadGuard);
+
+      const uploadOne = async (file) => {
+        const fd = new FormData();
+        fd.append("file", file);
+        const res = await fetch("/api/upload/photo", { method: "POST", body: fd });
+        const j = await res.json().catch(() => ({}));
+        if (res.ok && j.url) return j.url;
+        throw new Error(j.error || "上传失败");
+      };
+
+      // 迷你缩略图：createImageBitmap 在浏览器解码线程出 ~240px 缩图（几 KB dataURL），
+      // 编辑列表展示用缩图——避免把上百张 100MP 原图反复解码到 88px 高的缩略图上卡死页面
+      const makeThumb = async (file, url) => {
+        try {
+          const bmp = await createImageBitmap(file);
+          const scale = Math.min(1, 240 / Math.max(bmp.width, bmp.height));
+          const c = document.createElement("canvas");
+          c.width = Math.max(1, Math.round(bmp.width * scale));
+          c.height = Math.max(1, Math.round(bmp.height * scale));
+          c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+          bmp.close();
+          THUMBS[url] = c.toDataURL("image/webp", 0.8);
+        } catch { /* 生成失败回落原图懒解码 */ }
+      };
+
       uploadInput.addEventListener("change", async () => {
-        if (!uploadInput.files || !uploadInput.files.length) return;
+        const picked = Array.from(uploadInput.files || []);
+        uploadInput.value = "";
+        if (uploading) { setHint("上一批还在上传中，请等它完成再选"); return; }
+        if (!picked.length) return;
+
         // 相册照片走 /api/upload/photo（10MB）；超限的本地直接跳过，不白传
         const MAX = 10 * 1024 * 1024;
-        setHint("上传中…");
-        let skipped = 0;
-        for (const file of uploadInput.files) {
-          if (file.size > MAX) { skipped++; continue; }
-          const fd = new FormData();
-          fd.append("file", file);
+        const queue = picked.filter((f) => f.size <= MAX);
+        const skipped = picked.length - queue.length;
+        if (!queue.length) { setHint(`${skipped} 个文件超过 10MB 已跳过`); return; }
+
+        uploading = true;
+        saveBtn.disabled = true;
+        let done = 0;
+        let okCount = 0;
+        const failed = [];
+        const total = queue.length;
+        const tick = (t) => setHint(`上传中 ${done}/${total}${t ? `：${t}` : ""}`);
+
+        // 逐张顺序上传：完成即入列缩略图（顺序可事后用 ←→ 微调）
+        for (const file of queue) {
+          tick(file.name);
           try {
-            const res = await fetch("/api/upload/photo", { method: "POST", body: fd });
-            const j = await res.json().catch(() => ({}));
-            if (res.ok && j.url) photos.push(j.url);
-            else { setHint(j.error || "上传失败"); render(); return; }
-          } catch { setHint("上传失败"); render(); return; }
+            const url = await uploadOne(file);
+            photos.push(url);
+            okCount++;
+            await makeThumb(file, url);
+            addThumb(url);
+          } catch {
+            failed.push(file);
+          }
+          done++;
+          if (done < total) tick(failed.length ? `已传 ${done}/${total}，失败 ${failed.length}（稍后自动重试）` : "");
         }
-        uploadInput.value = "";
-        setHint(skipped ? `上传完成，${skipped} 个文件超过 10MB 已跳过；记得点「保存」` : "上传完成，记得点「保存」");
+
+        // 失败项自动重试一轮（网络抖动大概率救回）
+        if (failed.length) {
+          setHint(`自动重试 ${failed.length} 个失败项…`);
+          const retry = failed.splice(0);
+          for (const file of retry) {
+            try {
+              const url = await uploadOne(file);
+              photos.push(url);
+              okCount++;
+              await makeThumb(file, url);
+              addThumb(url);
+            } catch {
+              failed.push(file);
+            }
+          }
+        }
+
+        uploading = false;
+        saveBtn.disabled = false;
         render();
+        setHint(
+          failed.length
+            ? `上传完成：成功 ${okCount} 张，失败 ${failed.length} 张（可重新选择这几张再传）`
+            : `上传完成：成功 ${okCount} 张${skipped ? `，${skipped} 个超过 10MB 已跳过` : ""}；记得点「保存」`
+        );
       });
 
       saveBtn.addEventListener("click", async () => {
@@ -217,7 +352,7 @@ const gameId = isEdit ? gallery!.id : 0;
             ? await fetch("/api/gallery", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: GAME_ID, ...payload }) })
             : await fetch("/api/gallery", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
           const j = await res.json().catch(() => ({}));
-          if (res.ok) { location.href = "/admin?tab=galleries"; return; }
+          if (res.ok) { clearDraft(); location.href = "/admin?tab=galleries"; return; }
           setHint(j.error || "保存失败");
         } catch {
           setHint("网络错误，保存失败");
@@ -230,7 +365,7 @@ const gameId = isEdit ? gallery!.id : 0;
         delBtn.disabled = true;
         try {
           const res = await fetch("/api/gallery?id=" + GAME_ID, { method: "DELETE" });
-          if (res.ok) { location.href = "/admin?tab=galleries"; return; }
+          if (res.ok) { clearDraft(); location.href = "/admin?tab=galleries"; return; }
           setHint("删除失败");
         } catch { setHint("删除失败"); }
         delBtn.disabled = false;

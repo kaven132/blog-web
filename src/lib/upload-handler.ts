@@ -59,11 +59,11 @@ export function createUploadHandler(maxSize: number): APIRoute {
       const dir = "./data/uploads";
       mkdirSync(dir, { recursive: true });
       let data = Buffer.from(await file.arrayBuffer());
-      // JPEG 落盘前直接转 WebP q82（文件名保持 .jpg，/uploads 按魔数嗅探 MIME）——
-      // 与存量图片策略一致，新图落盘即享受 -70% 体积；转换失败回退原始字节，上传永不失败
+      // JPEG 落盘前直接转 WebP q82 effort 2（文件名保持 .jpg，/uploads 按魔数嗅探 MIME）——
+      // effort 2 相比默认 4 在百兆像素图上快 ~8 倍（46s→5.5s），仅文件 +9%；转换失败回退原始字节
       if (file.type === "image/jpeg" && data.length > 20 * 1024) {
         try {
-          data = await sharp(data).webp({ quality: 82 }).toBuffer();
+          data = await sharp(data).webp({ quality: 82, effort: 2 }).toBuffer();
         } catch {
           /* 回退原始 JPEG */
         }
