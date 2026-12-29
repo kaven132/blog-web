@@ -20,13 +20,16 @@ interface Props {
   };
   /** /posts 的搜索词要在筛选链接里透传 */
   searchQuery?: string;
+  /** admin 管理页的额外筛选参数（NSFW/关键词等），片选链接里透传 */
+  extraParams?: Record<string, string>;
 }
 
-const { base, l1, l2, l3, facets, searchQuery = "" } = Astro.props;
+const { base, l1, l2, l3, facets, searchQuery = "", extraParams = {} } = Astro.props;
 
 const linkTo = (v1: string, v2: string, v3: string) => {
   const q = new URLSearchParams();
   if (searchQuery) q.set("search", searchQuery);
+  for (const [k, v] of Object.entries(extraParams)) if (v) q.set(k, v);
   if (v1) q.set("l1", v1);
   if (v2) q.set("l2", v2);
   if (v3) q.set("l3", v3);

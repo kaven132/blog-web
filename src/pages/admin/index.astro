@@ -4,7 +4,7 @@ import TagFilter from "../../components/TagFilter.astro";
 import Pagination from "../../components/Pagination.astro";
 import { db } from "../../db";
 import { comments, posts, likes, galleries, galleryPhotos, galleryComments, galleryLikes, videos, videoLikes, videoComments } from "../../db/schema";
-import { desc, eq, sql, asc } from "drizzle-orm";
+import { desc, eq, sql, asc, and, like, or } from "drizzle-orm";
 import { parseTags, buildTagFacets } from "../../lib/tags";
 import { AUTH_COOKIE, authState } from "../../lib/auth";
 import { formatDateCN } from "../../lib/datetime";
@@ -22,6 +22,13 @@ if (!st.canManage) {
 const l1 = Astro.url.searchParams.get("l1") || "";
 const l2 = Astro.url.searchParams.get("l2") || "";
 const l3 = Astro.url.searchParams.get("l3") || "";
+// ── 文章/评论 Tab 筛选（状态落 URL：pq 文章标题摘要 / ppriv 文章公开-隐私 / cq 评论内容昵称）──
+const pq = Astro.url.searchParams.get("pq") || "";
+const ppriv = Astro.url.searchParams.get("ppriv") || ""; // "all" = 含隐私一起显示；缺省 = 只公开
+const cq = Astro.url.searchParams.get("cq") || "";
+const pqLower = pq.trim().toLowerCase();
+const cqLower = cq.trim().toLowerCase();
+const pShowPrivate = ppriv === "all" && st.canNsfw;
 
 // 管理列表只取元数据，不带 content 大字段
 const allPosts = db
@@ -46,6 +53,8 @@ const filtered = allPosts.filter((p) => {
   if (l1 && p.tagList[0] !== l1) return false;
   if (l2 && p.tagList[1] !== l2) return false;
   if (l3 && p.tagList[2] !== l3) return false;
+  if (!pShowPrivate && p.isPrivate) return false;
+  if (pqLower && !p.title.toLowerCase().includes(pqLower) && !p.excerpt.toLowerCase().includes(pqLower)) return false;
   return true;
 });
 
@@ -60,12 +69,14 @@ const pageUrl = (p: number) => {
   if (l1) q.set("l1", l1);
   if (l2) q.set("l2", l2);
   if (l3) q.set("l3", l3);
+  if (ppriv) q.set("ppriv", ppriv);
+  if (pq) q.set("pq", pq);
   if (p > 1) q.set("page", String(p));
   const qs = q.toString();
   return qs ? `/admin?${qs}` : "/admin";
 };
 
-const isFiltering = Boolean(l1 || l2 || l3);
+const isFiltering = Boolean(l1 || l2 || l3 || ppriv || pqLower);
 const breadcrumb = [l1, l2, l3].filter(Boolean).join(" · ");
 const facets = buildTagFacets(allPosts.map((p) => p.tagList), l1, l2);
 
@@ -85,8 +96,9 @@ const topViewed = db
   .filter((p) => st.canNsfw || !p.isPrivate)
   .slice(0, 5);
 
-// 最新评论（管理）：联文章标题，倒序 20 条（无 NSFW 权限时剔掉隐私文章的评论）
-const visiblePostIds = new Set(allPosts.filter((p) => st.canNsfw || !p.isPrivate).map((p) => p.id));
+// 最新评论（管理）：联文章标题，倒序取池；cq 下推 SQL 全量搜索（不只最新 80 条），
+// 无 NSFW 权限的编辑者在 SQL 层剔除隐私文章下的评论（与相册评论同规则）
+const cqPat = `%${cq.trim()}%`;
 const recentComments = db
   .select({
     id: comments.id,
@@ -95,15 +107,20 @@ const recentComments = db
     createdAt: comments.createdAt,
     parentId: comments.parentId,
     postId: comments.postId,
+    postPrivate: posts.isPrivate,
     postTitle: posts.title,
   })
   .from(comments)
   .leftJoin(posts, eq(comments.postId, posts.id))
+  .where(
+    and(
+      st.canNsfw ? undefined : eq(posts.isPrivate, 0),
+      cqLower ? or(like(comments.content, cqPat), like(comments.author, cqPat), like(posts.title, cqPat)) : undefined
+    )
+  )
   .orderBy(desc(comments.createdAt))
-  .limit(40) // 先多取再按可见性过滤，避免过滤后不足 20 条
-  .all()
-  .filter((c) => st.canNsfw || visiblePostIds.has(c.postId))
-  .slice(0, 20);
+  .limit(80)
+  .all();
 
 // ── 评论 Tab 统计：回复数 / 今日新增 / 涉及文章 + 评论最多 Top5 ──
 const replyCount = db
@@ -159,7 +176,46 @@ for (const p of allGalleryPhotos) {
   }
   arr.push(p.path);
 }
-const galleryData = visibleGalleries.map((g) => ({
+// ── 相册 Tab 筛选（状态落 URL：gcat 一级分类 / gpriv=all 含隐私一起显示 / gq 标题简介）──
+// gpriv 语义 = 「显示 NSFW 内容」开关：缺省只显示公开；all 且有 NSFW 权限时隐私与公开一起显示
+const gcat = Astro.url.searchParams.get("gcat") || "";
+const gpriv = Astro.url.searchParams.get("gpriv") || "";
+const gq = Astro.url.searchParams.get("gq") || "";
+const gqLower = gq.trim().toLowerCase();
+const cat1Of = (g: { category: string }) => parseCategoryPath(g.category)[0] || "未分类";
+const gShowPrivate = gpriv === "all" && st.canNsfw;
+const galleryCatCounts = new Map<string, number>();
+for (const g of visibleGalleries) {
+  const c1 = cat1Of(g);
+  galleryCatCounts.set(c1, (galleryCatCounts.get(c1) || 0) + 1);
+}
+const galleryCats = [...galleryCatCounts.entries()].sort((a, b) => b[1] - a[1]);
+const filteredGalleries = visibleGalleries.filter((g) => {
+  if (!gShowPrivate && g.isPrivate) return false;
+  if (gcat && cat1Of(g) !== gcat) return false;
+  if (gqLower && !g.title.toLowerCase().includes(gqLower) && !(g.description || "").toLowerCase().includes(gqLower)) return false;
+  return true;
+});
+const isGalleryFiltering = Boolean(gcat || gpriv || gqLower);
+const gFilterUrl = (over: Record<string, string>) => {
+  const merged: Record<string, string> = { tab: "galleries" };
+  if (gcat) merged.gcat = gcat;
+  if (gpriv) merged.gpriv = gpriv;
+  if (gq) merged.gq = gq;
+  for (const [k, v] of Object.entries(over)) {
+    if (v) merged[k] = v;
+    else delete merged[k];
+  }
+  const qs = new URLSearchParams(merged).toString();
+  return "/admin" + (qs ? "?" + qs : "");
+};
+const chipCls = (active: boolean) =>
+  `px-3 py-1 rounded-full text-xs font-medium border transition-colors ${
+    active
+      ? "bg-[var(--color-accent)] text-white border-[var(--color-accent)]"
+      : "bg-[var(--color-surface)] border-[var(--color-border)] text-[var(--color-text-muted)] hover:border-[var(--color-accent)]/50 hover:text-[var(--color-text)]"
+  }`;
+const galleryData = filteredGalleries.map((g) => ({
   id: g.id,
   title: g.title,
   category: g.category,
@@ -167,7 +223,7 @@ const galleryData = visibleGalleries.map((g) => ({
   isPrivate: !!g.isPrivate,
   photos: photosByGallery.get(g.id) ?? [],
 }));
-const galleryCount = galleryData.length;
+const galleryCount = visibleGalleries.length;
 const galleryPhotoTotal = allGalleryPhotos.length;
 
 // ── 相册评论（管理 Tab 与文章评论合并展示）──
@@ -187,29 +243,35 @@ const recentGalleryComments = db
     createdAt: galleryComments.createdAt,
     parentId: galleryComments.parentId,
     galleryId: galleryComments.galleryId,
+    galleryPrivate: galleries.isPrivate,
     galleryTitle: galleries.title,
   })
   .from(galleryComments)
   .leftJoin(galleries, eq(galleryComments.galleryId, galleries.id))
+  .where(
+    and(
+      st.canNsfw ? undefined : eq(galleries.isPrivate, 0),
+      cqLower ? or(like(galleryComments.content, cqPat), like(galleryComments.author, cqPat), like(galleries.title, cqPat)) : undefined
+    )
+  )
   .orderBy(desc(galleryComments.createdAt))
-  .limit(40) // 先多取再按可见性过滤（无 NSFW 权限时剔掉隐私相册的评论），避免不足 20 条
-  .all()
-  .filter((c) => st.canNsfw || visibleIds.has(c.galleryId))
-  .slice(0, 20);
-// 合并两种来源的最新评论（文章 + 相册），时间倒序取 20；target 供删除接口定向
+  .limit(80)
+  .all();
+// 合并两种来源的最新评论（文章 + 相册），时间倒序取 20；cq 匹配评论内容/昵称/所在标题
 const recentAll = [
-  ...recentComments.map((c) => ({ ...c, target: "post" })),
+  ...recentComments.map((c) => ({ ...c, priv: Boolean(c.postPrivate), target: "post" })),
   ...recentGalleryComments.map((c) => ({
-    id: c.id,
-    author: c.author,
-    content: c.content,
-    createdAt: c.createdAt,
-    parentId: c.parentId,
+    ...c,
+    priv: Boolean(c.galleryPrivate),
     postTitle: c.galleryTitle,
     target: "gallery",
   })),
 ]
   .sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1))
+  .filter((c) =>
+    !cqLower ||
+    ((c.content || "") + " " + (c.author || "") + " " + (c.postTitle || "")).toLowerCase().includes(cqLower)
+  )
   .slice(0, 20);
 
 // ── 相册浏览量 Top 5（与文章浏览量 Top 5 同款）──
@@ -251,6 +313,28 @@ const videoCommentTotal = db
   .from(videoComments)
   .get()?.n ?? 0;
 const videoViewTotal = videoData.reduce((s, v) => s + v.views, 0);
+// ── 视频 Tab 筛选（vpriv=all 含隐私一起显示；缺省只公开）──
+const vpriv = Astro.url.searchParams.get("vpriv") || "";
+const vq = Astro.url.searchParams.get("vq") || "";
+const vqLower = vq.trim().toLowerCase();
+const vShowPrivate = vpriv === "all" && st.canNsfw;
+const filteredVideos = videoData.filter((v) => {
+  if (!vShowPrivate && v.isPrivate) return false;
+  if (vqLower && !v.title.toLowerCase().includes(vqLower) && !(v.description || "").toLowerCase().includes(vqLower)) return false;
+  return true;
+});
+const isVideoFiltering = Boolean(vpriv || vqLower);
+const vFilterUrl = (over: Record<string, string>) => {
+  const merged: Record<string, string> = { tab: "videos" };
+  if (vpriv) merged.vpriv = vpriv;
+  if (vq) merged.vq = vq;
+  for (const [k, v] of Object.entries(over)) {
+    if (v) merged[k] = v;
+    else delete merged[k];
+  }
+  const qs = new URLSearchParams(merged).toString();
+  return "/admin" + (qs ? "?" + qs : "");
+};
 const topViewedVideos = db
   .select({ id: videos.id, title: videos.title, views: videos.views, isPrivate: videos.isPrivate })
   .from(videos)
@@ -342,9 +426,29 @@ const topViewedVideos = db
 
     <!-- Tag filter -->
     <div class="mb-6">
-      <TagFilter base="/admin" l1={l1} l2={l2} l3={l3} facets={facets} />
+      <TagFilter base="/admin" l1={l1} l2={l2} l3={l3} facets={facets} extraParams={{ ppriv, pq }} />
 
-      <div class="flex items-center gap-3 mt-3">
+      <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3">
+        {/* NSFW 切换开关：开 = 只看隐私文章；关 = 全部（含隐私） */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）文章">
+          <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
+          <input id="p-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={ppriv === "all"} />
+          <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
+        </label>
+        <span class="flex-1"></span>
+        <form method="get" action="/admin" class="flex items-center gap-1.5">
+          {l1 && <input type="hidden" name="l1" value={l1} />}
+          {l2 && <input type="hidden" name="l2" value={l2} />}
+          {l3 && <input type="hidden" name="l3" value={l3} />}
+          {ppriv && <input type="hidden" name="ppriv" value={ppriv} />}
+          <input
+            type="search"
+            name="pq"
+            value={pq}
+            placeholder="搜标题 / 摘要，回车"
+            class="w-44 px-3 py-1.5 text-xs rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/50 focus:outline-none focus:border-[var(--color-accent)]/60"
+          />
+        </form>
         {
           isFiltering ? (
             <a
@@ -468,6 +572,22 @@ const topViewedVideos = db
 
     <!-- ══ 评论 Tab ══ -->
     <div id="tab-comments" class="hidden">
+      {/* ── 筛选栏：评论关键词输入框（内容/昵称/所在标题）── */}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">关键词</span>
+        <span class="flex-1"></span>
+        <form method="get" action="/admin" class="flex items-center gap-1.5">
+          <input type="hidden" name="tab" value="comments" />
+          <input
+            type="search"
+            name="cq"
+            value={cq}
+            placeholder="搜评论 / 昵称 / 内容标题，回车"
+            class="w-48 px-3 py-1.5 text-xs rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/50 focus:outline-none focus:border-[var(--color-accent)]/60"
+          />
+        </form>
+      </div>
+
       <!-- 评论统计 -->
       <section class="mb-8">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -612,10 +732,47 @@ const topViewedVideos = db
         )}
       </section>
 
+      {/* ── 筛选栏：分类片选 + NSFW 片选 + 标题/简介输入框（状态落 URL，与文章 Tab 同模式）── */}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">分类</span>
+        <a href={gFilterUrl({ gcat: "" })} class={chipCls(!gcat)}>全部 {visibleGalleries.length}</a>
+        {galleryCats.map(([c, n]) => (
+          <a href={gFilterUrl({ gcat: gcat === c ? "" : c })} class={chipCls(gcat === c)}>
+            {c} <span class="opacity-60">{n}</span>
+          </a>
+        ))}
+        <span class="w-px h-5 bg-[var(--color-border)] mx-1"></span>
+        {/* NSFW 切换开关：开 = 只看隐私内容；关 = 全部（公开 + 隐私都显示） */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）内容">
+          <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
+          <input id="g-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={gpriv === "all"} />
+          <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
+        </label>
+        <span class="flex-1"></span>
+        <form method="get" action="/admin" class="flex items-center gap-1.5">
+          <input type="hidden" name="tab" value="galleries" />
+          {gcat && <input type="hidden" name="gcat" value={gcat} />}
+          {gpriv && <input type="hidden" name="gpriv" value={gpriv} />}
+          <input
+            type="search"
+            name="gq"
+            value={gq}
+            placeholder="搜标题 / 简介，回车"
+            class="w-44 px-3 py-1.5 text-xs rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/50 focus:outline-none focus:border-[var(--color-accent)]/60"
+          />
+        </form>
+      </div>
+
       {galleryData.length === 0 ? (
-        <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
-          还没有相册 —— 点右上角「新建相册」创建第一个。
-        </div>
+        isGalleryFiltering ? (
+          <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
+            没有符合筛选条件的相册 —— <a href={gFilterUrl({ gcat: "", gpriv: "", gq: "" })} class="text-[var(--color-accent)] hover:underline">清空筛选</a>
+          </div>
+        ) : (
+          <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
+            还没有相册 —— 点右上角「新建相册」创建第一个。
+          </div>
+        )
       ) : (
         <div class="space-y-3">
           {galleryData.map((g, i) => (
@@ -727,13 +884,41 @@ const topViewedVideos = db
         )}
       </section>
 
-      {videoData.length === 0 ? (
-        <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
-          还没有视频 —— 点右上角「上传视频」创建第一个。
-        </div>
+      {/* ── 筛选栏：NSFW 片选 + 标题/简介输入框（视频无分类维度）── */}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        {/* NSFW 切换开关：开 = 只看隐私内容；关 = 全部 */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）内容">
+          <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
+          <input id="v-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={vpriv === "all"} />
+          <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
+        </label>
+        <span class="flex-1"></span>
+        <form method="get" action="/admin" class="flex items-center gap-1.5">
+          <input type="hidden" name="tab" value="videos" />
+          {vpriv && <input type="hidden" name="vpriv" value={vpriv} />}
+          <input
+            type="search"
+            name="vq"
+            value={vq}
+            placeholder="搜标题 / 简介，回车"
+            class="w-44 px-3 py-1.5 text-xs rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-text)] placeholder:text-[var(--color-text-subtle)]/50 focus:outline-none focus:border-[var(--color-accent)]/60"
+          />
+        </form>
+      </div>
+
+      {filteredVideos.length === 0 ? (
+        isVideoFiltering ? (
+          <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
+            没有符合筛选条件的视频 —— <a href={vFilterUrl({ vpriv: "", vq: "" })} class="text-[var(--color-accent)] hover:underline">清空筛选</a>
+          </div>
+        ) : (
+          <div class="rounded-2xl border border-dashed border-[var(--color-border)] p-8 text-center text-sm text-[var(--color-text-subtle)]">
+            还没有视频 —— 点右上角「上传视频」创建第一个。
+          </div>
+        )
       ) : (
         <div class="space-y-3">
-          {videoData.map((v, i) => (
+          {filteredVideos.map((v, i) => (
             <article
               class="bg-[var(--color-surface)] border border-[var(--color-border)] rounded-2xl p-5 flex items-center gap-4 hover:border-[var(--color-border-hover)] transition-colors duration-200"
               style={{ animation: `slide-up 0.4s ease-out ${i * 0.05}s both` }}
@@ -914,6 +1099,21 @@ const topViewedVideos = db
         });
         const initialTab = new URLSearchParams(location.search).get("tab");
         if (initialTab && initialTab !== "posts") applyTab(initialTab);
+
+        // ── NSFW 切换开关（文章/相册/视频）：切状态即导航，URL 携带筛选参数与当前 Tab，刷新/分享不丢 ──
+          for (const cfg of [
+            { id: "p-nsfw-toggle", param: "ppriv", tab: "posts" },
+            { id: "g-nsfw-toggle", param: "gpriv", tab: "galleries" },
+            { id: "v-nsfw-toggle", param: "vpriv", tab: "videos" },
+          ]) {
+            document.getElementById(cfg.id)?.addEventListener("change", function () {
+              const u = new URL(location.href);
+              if (this.checked) u.searchParams.set(cfg.param, "all");
+              else u.searchParams.delete(cfg.param);
+              u.searchParams.set("tab", cfg.tab);
+              location.href = u.toString();
+            });
+          }
       }
 
       // ── 相册删除（确认后走 DELETE /api/gallery?id=，照片记录级联删除）──
