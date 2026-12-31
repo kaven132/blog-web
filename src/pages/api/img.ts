@@ -39,7 +39,8 @@ function fileResponse(full: string, mime: string) {
 }
 
 function bufResponse(buf: Buffer, mime: string, cacheable: boolean) {
-  return new Response(buf, {
+  // Buffer 直接传 Response 在 TS 视角不满足 BodyInit（泛型 ArrayBuffer 兼容问题），包一层纯 Uint8Array
+  return new Response(new Uint8Array(buf), {
     headers: {
       "Content-Type": mime,
       "Content-Length": String(buf.byteLength),

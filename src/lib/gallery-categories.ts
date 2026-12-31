@@ -8,7 +8,7 @@
 export const GALLERY_CATEGORY_SUGGESTIONS = ["旅行", "日常", "其他"];
 
 /** 解析 category 字段为分类路径数组（最多两级，容错脏数据） */
-export function parseCategoryPath(raw) {
+export function parseCategoryPath(raw: string | null | undefined) {
   try {
     const v = JSON.parse(raw ?? "[]");
     if (Array.isArray(v)) {
@@ -21,7 +21,7 @@ export function parseCategoryPath(raw) {
 }
 
 /** 分类显示名：两级显示为「一级 / 二级」 */
-export function categoryLabel(path) {
+export function categoryLabel(path: string[]) {
   if (!path || path.length === 0) return "其他";
   return path.length === 2 ? `${path[0]} / ${path[1]}` : path[0];
 }

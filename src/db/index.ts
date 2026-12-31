@@ -50,8 +50,8 @@ sqlite.exec(`CREATE TABLE IF NOT EXISTS gallery_photos (
 )`);
 // 分类格式迁移：旧版单 id（travel/daily/other）→ 两级 JSON 数组（如 '["旅行"]'，幂等：仅迁移非 JSON 行）
 try {
-  const legacyMap = { travel: "旅行", daily: "日常", other: "其他" };
-  const legacyRows = sqlite.prepare("SELECT id, category FROM galleries WHERE category NOT LIKE '[%'").all();
+  const legacyMap: Record<string, string> = { travel: "旅行", daily: "日常", other: "其他" };
+  const legacyRows = sqlite.prepare("SELECT id, category FROM galleries WHERE category NOT LIKE '[%'").all() as { id: number; category: string }[];
   for (const row of legacyRows) {
     const label = legacyMap[row.category] ?? "其他";
     sqlite.prepare("UPDATE galleries SET category = ? WHERE id = ?").run(JSON.stringify([label]), row.id);
