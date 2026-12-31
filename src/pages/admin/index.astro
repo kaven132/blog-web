@@ -176,30 +176,43 @@ for (const p of allGalleryPhotos) {
   }
   arr.push(p.path);
 }
-// ── 相册 Tab 筛选（状态落 URL：gcat 一级分类 / gpriv=all 含隐私一起显示 / gq 标题简介）──
-// gpriv 语义 = 「显示 NSFW 内容」开关：缺省只显示公开；all 且有 NSFW 权限时隐私与公开一起显示
+// ── 相册 Tab 筛选（状态落 URL：gcat 一级分类 / gcat2 二级分类 / gpriv=all 含隐私一起显示 / gq 标题简介）──
+// gpriv 语义 = 「显示 NSFW 内容」开关：缺省只显示公开；all 且有 NSFW 权限时隐私与公开一起显示。
+// 分类两级下钻：gcat 选一级后出现该组二级片选（gcat2），切一级时二级自动重置
 const gcat = Astro.url.searchParams.get("gcat") || "";
+const gcat2 = Astro.url.searchParams.get("gcat2") || "";
 const gpriv = Astro.url.searchParams.get("gpriv") || "";
 const gq = Astro.url.searchParams.get("gq") || "";
 const gqLower = gq.trim().toLowerCase();
 const cat1Of = (g: { category: string }) => parseCategoryPath(g.category)[0] || "未分类";
+const cat2Of = (g: { category: string }) => parseCategoryPath(g.category)[1] || "";
 const gShowPrivate = gpriv === "all" && st.canNsfw;
 const galleryCatCounts = new Map<string, number>();
+const galleryCat2Counts = new Map<string, number>(); // 选中一级内的二级分布（片选数据源）
 for (const g of visibleGalleries) {
   const c1 = cat1Of(g);
   galleryCatCounts.set(c1, (galleryCatCounts.get(c1) || 0) + 1);
+  if (c1 === gcat) {
+    const c2 = cat2Of(g);
+    if (c2) galleryCat2Counts.set(c2, (galleryCat2Counts.get(c2) || 0) + 1);
+  }
 }
 const galleryCats = [...galleryCatCounts.entries()].sort((a, b) => b[1] - a[1]);
+const galleryCat2 = [...galleryCat2Counts.entries()].sort((a, b) => b[1] - a[1]);
+// 二级片选「全部」项计数 = 选中一级分类下的相册总数（点击即回到仅一级过滤的视图）
+const gcat2Total = gcat ? galleryCatCounts.get(gcat) || 0 : 0;
 const filteredGalleries = visibleGalleries.filter((g) => {
   if (!gShowPrivate && g.isPrivate) return false;
   if (gcat && cat1Of(g) !== gcat) return false;
+  if (gcat && gcat2 && cat2Of(g) !== gcat2) return false;
   if (gqLower && !g.title.toLowerCase().includes(gqLower) && !(g.description || "").toLowerCase().includes(gqLower)) return false;
   return true;
 });
-const isGalleryFiltering = Boolean(gcat || gpriv || gqLower);
+const isGalleryFiltering = Boolean(gcat || gcat2 || gpriv || gqLower);
 const gFilterUrl = (over: Record<string, string>) => {
   const merged: Record<string, string> = { tab: "galleries" };
   if (gcat) merged.gcat = gcat;
+  if (gcat2) merged.gcat2 = gcat2;
   if (gpriv) merged.gpriv = gpriv;
   if (gq) merged.gq = gq;
   for (const [k, v] of Object.entries(over)) {
@@ -375,7 +388,7 @@ const topViewedVideos = db
       <button type="button" data-admin-tab="videos" class="px-5 py-1.5 text-sm font-semibold rounded-lg text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors">视频</button>
     </div>
 
-    <div id="tab-posts">
+    <div id="tab-posts" class="transition-opacity duration-150">
     <!-- 数据总览 -->
     <section class="mb-8">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -425,18 +438,18 @@ const topViewedVideos = db
     </section>
 
     <!-- Tag filter -->
-    <div class="mb-6">
+    <div class="mb-6" data-instant-nav>
       <TagFilter base="/admin" l1={l1} l2={l2} l3={l3} facets={facets} extraParams={{ ppriv, pq }} />
 
       <div class="flex flex-wrap items-center gap-x-3 gap-y-2 mt-3">
-        {/* NSFW 切换开关：开 = 只看隐私文章；关 = 全部（含隐私） */}
-        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）文章">
+        {/* NSFW 切换开关：开 = 公开 + 隐私一起显示；关 = 只看公开 */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="显示全部（含隐私 NSFW）文章">
           <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
           <input id="p-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={ppriv === "all"} />
           <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
         </label>
         <span class="flex-1"></span>
-        <form method="get" action="/admin" class="flex items-center gap-1.5">
+        <form method="get" action="/admin" data-instant class="flex items-center gap-1.5">
           {l1 && <input type="hidden" name="l1" value={l1} />}
           {l2 && <input type="hidden" name="l2" value={l2} />}
           {l3 && <input type="hidden" name="l3" value={l3} />}
@@ -571,12 +584,12 @@ const topViewedVideos = db
     </div><!-- /tab-posts -->
 
     <!-- ══ 评论 Tab ══ -->
-    <div id="tab-comments" class="hidden">
+    <div id="tab-comments" class="hidden transition-opacity duration-150">
       {/* ── 筛选栏：评论关键词输入框（内容/昵称/所在标题）── */}
       <div class="mb-4 flex flex-wrap items-center gap-2">
         <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">关键词</span>
         <span class="flex-1"></span>
-        <form method="get" action="/admin" class="flex items-center gap-1.5">
+        <form method="get" action="/admin" data-instant class="flex items-center gap-1.5">
           <input type="hidden" name="tab" value="comments" />
           <input
             type="search"
@@ -684,7 +697,7 @@ const topViewedVideos = db
     </div><!-- /tab-comments -->
 
     <!-- ══ 相册 Tab ══ -->
-    <div id="tab-galleries" class="hidden">
+    <div id="tab-galleries" class="hidden transition-opacity duration-150">
       <section class="mb-6">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
@@ -732,26 +745,43 @@ const topViewedVideos = db
         )}
       </section>
 
-      {/* ── 筛选栏：分类片选 + NSFW 片选 + 标题/简介输入框（状态落 URL，与文章 Tab 同模式）── */}
-      <div class="mb-4 flex flex-wrap items-center gap-2">
+      {/* ── 筛选栏：一级分类片选 ── */}
+      <div class="mb-3 flex flex-wrap items-center gap-2" data-instant-nav>
         <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">分类</span>
-        <a href={gFilterUrl({ gcat: "" })} class={chipCls(!gcat)}>全部 {visibleGalleries.length}</a>
+        <a href={gFilterUrl({ gcat: "", gcat2: "" })} class={chipCls(!gcat && !gcat2)}>全部 {visibleGalleries.length}</a>
         {galleryCats.map(([c, n]) => (
-          <a href={gFilterUrl({ gcat: gcat === c ? "" : c })} class={chipCls(gcat === c)}>
+          <a href={gFilterUrl({ gcat: gcat === c ? "" : c, gcat2: "" })} class={chipCls(gcat === c)}>
             {c} <span class="opacity-60">{n}</span>
           </a>
         ))}
-        <span class="w-px h-5 bg-[var(--color-border)] mx-1"></span>
-        {/* NSFW 切换开关：开 = 只看隐私内容；关 = 全部（公开 + 隐私都显示） */}
-        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）内容">
+      </div>
+
+      {/* ── 二级分类片选（选中一级后出现）── */}
+      {gcat && galleryCat2.length > 0 && (
+        <div class="mb-3 flex flex-wrap items-center gap-2" data-instant-nav>
+          <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">二级</span>
+          <a href={gFilterUrl({ gcat2: "" })} class={chipCls(!gcat2)}>全部 {gcat2Total}</a>
+          {galleryCat2.map(([c, n]) => (
+            <a href={gFilterUrl({ gcat2: gcat2 === c ? "" : c })} class={chipCls(gcat2 === c)}>
+              {c} <span class="opacity-60">{n}</span>
+            </a>
+          ))}
+        </div>
+      )}
+
+      {/* ── NSFW 开关 + 搜索框（独立一行，与文章 Tab 同版式）── */}
+      <div class="mb-4 flex flex-wrap items-center gap-2">
+        {/* NSFW 切换开关：开 = 公开 + 隐私一起显示；关 = 只看公开 */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="显示全部（含隐私 NSFW）内容">
           <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
           <input id="g-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={gpriv === "all"} />
           <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
         </label>
         <span class="flex-1"></span>
-        <form method="get" action="/admin" class="flex items-center gap-1.5">
+        <form method="get" action="/admin" data-instant class="flex items-center gap-1.5">
           <input type="hidden" name="tab" value="galleries" />
           {gcat && <input type="hidden" name="gcat" value={gcat} />}
+          {gcat2 && <input type="hidden" name="gcat2" value={gcat2} />}
           {gpriv && <input type="hidden" name="gpriv" value={gpriv} />}
           <input
             type="search"
@@ -836,7 +866,7 @@ const topViewedVideos = db
     </div><!-- /tab-galleries -->
 
     <!-- Tab：视频（与相册 Tab 同构：统计卡 + 浏览 Top5 + 列表管理） -->
-    <div id="tab-videos" class="hidden">
+    <div id="tab-videos" class="hidden transition-opacity duration-150">
       <section class="mb-6">
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
           {[
@@ -886,14 +916,14 @@ const topViewedVideos = db
 
       {/* ── 筛选栏：NSFW 片选 + 标题/简介输入框（视频无分类维度）── */}
       <div class="mb-4 flex flex-wrap items-center gap-2">
-        {/* NSFW 切换开关：开 = 只看隐私内容；关 = 全部 */}
-        <label class="flex items-center gap-2 cursor-pointer select-none" title="只看隐私（NSFW）内容">
+        {/* NSFW 切换开关：开 = 公开 + 隐私一起显示；关 = 只看公开 */}
+        <label class="flex items-center gap-2 cursor-pointer select-none" title="显示全部（含隐私 NSFW）内容">
           <span class="text-[10px] font-semibold tracking-[0.12em] uppercase text-[var(--color-text-subtle)]">NSFW</span>
           <input id="v-nsfw-toggle" type="checkbox" role="switch" class="peer sr-only" checked={vpriv === "all"} />
           <span class="relative inline-flex h-5 w-9 flex-shrink-0 items-center rounded-full bg-[var(--color-border)] transition-colors after:absolute after:left-0.5 after:top-1/2 after:h-4 after:w-4 after:-translate-y-1/2 after:rounded-full after:bg-white after:shadow after:transition-transform after:content-[''] peer-checked:bg-[var(--color-accent)] peer-checked:after:translate-x-4 peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--color-accent)]/50"></span>
         </label>
         <span class="flex-1"></span>
-        <form method="get" action="/admin" class="flex items-center gap-1.5">
+        <form method="get" action="/admin" data-instant class="flex items-center gap-1.5">
           <input type="hidden" name="tab" value="videos" />
           {vpriv && <input type="hidden" name="vpriv" value={vpriv} />}
           <input
@@ -1099,42 +1129,130 @@ const topViewedVideos = db
         });
         const initialTab = new URLSearchParams(location.search).get("tab");
         if (initialTab && initialTab !== "posts") applyTab(initialTab);
+      }
 
-        // ── NSFW 切换开关（文章/相册/视频）：切状态即导航，URL 携带筛选参数与当前 Tab，刷新/分享不丢 ──
-          for (const cfg of [
-            { id: "p-nsfw-toggle", param: "ppriv", tab: "posts" },
-            { id: "g-nsfw-toggle", param: "gpriv", tab: "galleries" },
-            { id: "v-nsfw-toggle", param: "vpriv", tab: "videos" },
-          ]) {
-            document.getElementById(cfg.id)?.addEventListener("change", function () {
-              const u = new URL(location.href);
-              if (this.checked) u.searchParams.set(cfg.param, "all");
-              else u.searchParams.delete(cfg.param);
-              u.searchParams.set("tab", cfg.tab);
-              location.href = u.toString();
-            });
+      // ── 即时筛选：搜索输入 / NSFW 开关 / 分类片选 → fetch 整页 → 仅换当前 Tab 面板 → replaceState，无整页刷新 ──
+      const PANEL_IDS = { posts: "tab-posts", comments: "tab-comments", galleries: "tab-galleries", videos: "tab-videos" };
+      const NSFW_TOGGLES = {
+        "p-nsfw-toggle": { param: "ppriv", tab: "posts" },
+        "g-nsfw-toggle": { param: "gpriv", tab: "galleries" },
+        "v-nsfw-toggle": { param: "vpriv", tab: "videos" },
+      };
+      let instantCtrl = null;
+      let instantTimer = null;
+      let instantSeq = 0;
+      const instantCache = new Map(); // url → html，回删字符时零网络往返
+
+      function currentTab() {
+        return new URLSearchParams(location.search).get("tab") || "posts";
+      }
+
+      function formUrl(f) {
+        // 表单隐藏域 + 输入框序列化为查询串；空值剔除，保持与片选链接一致的干净 URL
+        const qs = new URLSearchParams();
+        new FormData(f).forEach(function (v, k) {
+          if (v) qs.set(k, v);
+        });
+        const s = qs.toString();
+        return "/admin" + (s ? "?" + s : "");
+      }
+
+      async function instantApply(url) {
+        const tab = currentTab();
+        const panelId = PANEL_IDS[tab];
+        const panel = document.getElementById(panelId);
+        if (!panel) return;
+        // 记住 fetch 期间可能继续输入的实时值与焦点（面板交换会重建输入框，丢键保护用）
+        const liveSearch = {};
+        panel.querySelectorAll('input[type="search"]').forEach(function (i) {
+          liveSearch[i.name] = i.value;
+        });
+        const ae = document.activeElement;
+        const focusName = ae && ae.type === "search" && panel.contains(ae) ? ae.name : null;
+        if (instantCtrl) instantCtrl.abort();
+        instantCtrl = new AbortController();
+        const my = ++instantSeq;
+        panel.style.opacity = "0.55";
+        try {
+          let html = instantCache.get(url);
+          if (html === undefined) {
+            const res = await fetch(url, { signal: instantCtrl.signal });
+            if (!res.ok || my !== instantSeq) return;
+            html = await res.text();
+            if (instantCache.size >= 40) instantCache.clear();
+            instantCache.set(url, html);
           }
+          if (my !== instantSeq) return;
+          const doc = new DOMParser().parseFromString(html, "text/html");
+          const fresh = doc.getElementById(panelId);
+          if (!fresh) return;
+          panel.replaceWith(fresh);
+          fresh.classList.remove("hidden"); // 服务端渲染的面板带 hidden，交换后强制显示当前 Tab
+          // 还原实时值；值变了说明 fetch 期间用户又输入了，补一次防抖拉取
+          for (const name in liveSearch) {
+            const ni = fresh.querySelector('input[name="' + name + '"]');
+            if (!ni) continue;
+            if (ni.value !== liveSearch[name]) {
+              ni.value = liveSearch[name];
+              instantSchedule();
+            }
+            if (focusName === name) {
+              ni.focus();
+              ni.setSelectionRange(ni.value.length, ni.value.length);
+            }
+          }
+          history.replaceState(null, "", url);
+        } catch (err) {
+          if (!err || err.name !== "AbortError") console.warn("[instant]", err);
+        } finally {
+          panel.style.opacity = ""; // 面板已被替换时对游离节点操作，无副作用
+        }
       }
 
-      // ── 相册删除（确认后走 DELETE /api/gallery?id=，照片记录级联删除）──
-      for (const btn of document.querySelectorAll("[data-gal-del]")) {
-        btn.addEventListener("click", async () => {
-          if (!confirm("确定删除整个相册？（照片记录将一并删除）")) return;
-          const res = await fetch("/api/gallery?id=" + btn.dataset.galDel, { method: "DELETE" });
-          if (res.ok) window.location.reload();
-          else alert("删除失败，请重试");
-        });
+      function instantSchedule() {
+        if (instantTimer) clearTimeout(instantTimer);
+        instantTimer = setTimeout(function () {
+          const panel = document.getElementById(PANEL_IDS[currentTab()]);
+          const f = panel && panel.querySelector("form[data-instant]");
+          if (f) instantApply(formUrl(f));
+        }, 300);
       }
 
-      // ── 视频删除（确认后走 DELETE /api/video?id=，点赞/评论级联删除）──
-      for (const btn of document.querySelectorAll("[data-vid-del]")) {
-        btn.addEventListener("click", async () => {
-          if (!confirm("确定删除该视频？（点赞与评论将一并删除）")) return;
-          const res = await fetch("/api/video?id=" + btn.dataset.vidDel, { method: "DELETE" });
-          if (res.ok) window.location.reload();
-          else alert("删除失败，请重试");
-        });
-      }
+      // 搜索表单：输入防抖 300ms，回车/提交立即执行
+      document.addEventListener("submit", function (e) {
+        const f = e.target;
+        if (!(f instanceof HTMLFormElement) || !f.hasAttribute("data-instant")) return;
+        e.preventDefault();
+        instantApply(formUrl(f));
+      });
+      document.addEventListener("input", function (e) {
+        const t = e.target;
+        if (!(t instanceof HTMLInputElement) || t.type !== "search") return;
+        if (!t.closest("form[data-instant]")) return;
+        instantSchedule();
+      });
+
+      // 片选链接（TagFilter / 相册一二级分类行）：左键普通点击改走即时交换，修饰键/中键保留原生新开标签
+      document.addEventListener("click", function (e) {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+        if (!e.target.closest) return;
+        const a = e.target.closest("[data-instant-nav] a");
+        if (!a) return;
+        e.preventDefault();
+        instantApply(a.href);
+      });
+
+      // NSFW 开关（面板内元素，委托到 document 使面板交换后依然有效）
+      document.addEventListener("change", function (e) {
+        if (!(e.target instanceof HTMLInputElement)) return;
+        const cfg = NSFW_TOGGLES[e.target.id];
+        if (!cfg) return;
+        const u = new URL(location.href);
+        if (e.target.checked) u.searchParams.set(cfg.param, "all");
+        else u.searchParams.delete(cfg.param);
+        u.searchParams.set("tab", cfg.tab);
+        instantApply(u.toString());
+      });
 
       const modal = document.getElementById("delete-modal");
       const deleteTitle = document.getElementById("delete-title");
@@ -1149,6 +1267,48 @@ const topViewedVideos = db
       let cdelId = null;
       let cdelTarget = "post";
 
+      // 删除触发按钮（面板内元素）：委托到 document，面板即时交换重建后依然有效
+      document.addEventListener("click", function (e) {
+        if (!e.target.closest) return;
+        const galBtn = e.target.closest("[data-gal-del]");
+        if (galBtn) {
+          // ── 相册删除（确认后走 DELETE /api/gallery?id=，照片记录级联删除）──
+          if (confirm("确定删除整个相册？（照片记录将一并删除）")) {
+            fetch("/api/gallery?id=" + galBtn.dataset.galDel, { method: "DELETE" }).then(function (res) {
+              if (res.ok) window.location.reload();
+              else alert("删除失败，请重试");
+            });
+          }
+          return;
+        }
+        const vidBtn = e.target.closest("[data-vid-del]");
+        if (vidBtn) {
+          // ── 视频删除（确认后走 DELETE /api/video?id=，点赞/评论级联删除）──
+          if (confirm("确定删除该视频？（点赞与评论将一并删除）")) {
+            fetch("/api/video?id=" + vidBtn.dataset.vidDel, { method: "DELETE" }).then(function (res) {
+              if (res.ok) window.location.reload();
+              else alert("删除失败，请重试");
+            });
+          }
+          return;
+        }
+        const delBtn = e.target.closest("[data-delete]");
+        if (delBtn) {
+          deleteId = Number(delBtn.dataset.delete);
+          deleteTitle.textContent = delBtn.dataset.title || "";
+          modal.classList.remove("hidden");
+          return;
+        }
+        // 评论删除：先弹确认框，确认后走 DELETE /api/comment?id=，服务端级联删其回复
+        const cdelBtn = e.target.closest("[data-del-comment]");
+        if (cdelBtn) {
+          cdelId = Number(cdelBtn.dataset.delComment);
+          cdelTarget = cdelBtn.dataset.delTarget || "post";
+          cdelText.textContent = cdelBtn.dataset.cdelText || "";
+          cModal.classList.remove("hidden");
+        }
+      });
+
       const closeModal = () => {
         modal.classList.add("hidden");
         deleteId = null;
@@ -1158,24 +1318,6 @@ const topViewedVideos = db
         cModal.classList.add("hidden");
         cdelId = null;
       };
-
-      for (const btn of document.querySelectorAll("[data-delete]")) {
-        btn.addEventListener("click", () => {
-          deleteId = Number(btn.dataset.delete);
-          deleteTitle.textContent = btn.dataset.title || "";
-          modal.classList.remove("hidden");
-        });
-      }
-
-      // 评论删除：先弹确认框，确认后走 DELETE /api/comment?id=，服务端级联删其回复
-      for (const btn of document.querySelectorAll("[data-del-comment]")) {
-        btn.addEventListener("click", () => {
-          cdelId = Number(btn.dataset.delComment);
-          cdelTarget = btn.dataset.delTarget || "post";
-          cdelText.textContent = btn.dataset.cdelText || "";
-          cModal.classList.remove("hidden");
-        });
-      }
 
       cancelBtn.addEventListener("click", closeModal);
       cdelCancel.addEventListener("click", closeCdel);

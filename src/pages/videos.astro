@@ -68,9 +68,11 @@ const sortUrl = (key: string, nextOrder: string) => {
   <article class="py-12 md:py-16">
     <!-- 搜索（标题与描述，与文章页同款置顶居中样式） -->
     <div class="flex justify-center mb-10">
-      <SearchBar client:load placeholder="搜索视频..." defaultValue={searchQuery} action="/videos" />
+      <SearchBar client:load placeholder="搜索视频..." defaultValue={searchQuery} action="/videos" targetId="search-results" />
     </div>
 
+    <!-- 即时搜索交换容器：SearchBar 防抖 fetch 本页后仅替换此容器，不整页刷新 -->
+    <div id="search-results" class="transition-opacity duration-200">
     <header class="mb-6">
       <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-2">Videos</p>
       <h1 class="text-3xl font-bold tracking-[-0.015em] mb-3">
@@ -205,10 +207,12 @@ const sortUrl = (key: string, nextOrder: string) => {
         </div>
       )
     }
+    </div>
 
     <script data-astro-rerun>
       // 视频卡片悬浮预览：静音播放前 10 秒（封面淡出→视频淡入），到点淡回封面；移出/切页即停。
       // src 首次悬浮才装载（Range 流式拉取，只拖前 10 秒的量）；一次只允许一张卡在播。
+      // 逐卡绑定包在 bindAll 里：即时搜索交换卡片后收到 instant:swap 重新绑定（新元素无重复监听风险）。
       (() => {
         if (!window.matchMedia("(hover: hover)").matches) return;
         if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
@@ -228,41 +232,47 @@ const sortUrl = (key: string, nextOrder: string) => {
           if (active === v) active = null;
         };
 
-        document.querySelectorAll("video[data-preview]").forEach((v) => {
-          const card = v.closest(".group");
-          const poster = card && card.querySelector("[data-poster]");
-          v.addEventListener("timeupdate", () => {
-            if (v.currentTime >= PREVIEW_SECONDS) stop(v); // 预览到点：淡回封面
+        const bindAll = () => {
+          document.querySelectorAll("video[data-preview]").forEach((v) => {
+            const card = v.closest(".group");
+            const poster = card && card.querySelector("[data-poster]");
+            v.addEventListener("timeupdate", () => {
+              if (v.currentTime >= PREVIEW_SECONDS) stop(v); // 预览到点：淡回封面
+            });
+            v.addEventListener("error", () => {
+              v.dataset.failed = "1"; // 加载失败本会话不再尝试，回落封面
+              stop(v);
+            });
+            card.addEventListener("mouseenter", () => {
+              if (v.dataset.failed === "1") return;
+              if (active && active !== v) stop(active);
+              if (!v.src) v.src = v.dataset.src;
+              v.muted = true;
+              try { v.currentTime = 0; } catch {}
+              active = v;
+              const p = v.play();
+              if (p && p.catch) {
+                p.then(() => {
+                  if (poster) poster.classList.add("opacity-0");
+                  v.classList.remove("opacity-0");
+                  const playBtn = card && card.querySelector("[data-play]");
+                  if (playBtn) playBtn.classList.add("opacity-0"); // 预览播放中隐藏播放按钮
+                }).catch(() => {
+                  stop(v);
+                });
+              }
+            });
+            card.addEventListener("mouseleave", () => stop(v));
           });
-          v.addEventListener("error", () => {
-            v.dataset.failed = "1"; // 加载失败本会话不再尝试，回落封面
-            stop(v);
-          });
-          card.addEventListener("mouseenter", () => {
-            if (v.dataset.failed === "1") return;
-            if (active && active !== v) stop(active);
-            if (!v.src) v.src = v.dataset.src;
-            v.muted = true;
-            try { v.currentTime = 0; } catch {}
-            active = v;
-            const p = v.play();
-            if (p && p.catch) {
-              p.then(() => {
-                if (poster) poster.classList.add("opacity-0");
-                v.classList.remove("opacity-0");
-                const playBtn = card && card.querySelector("[data-play]");
-                if (playBtn) playBtn.classList.add("opacity-0"); // 预览播放中隐藏播放按钮
-              }).catch(() => {
-                stop(v);
-              });
-            }
-          });
-          card.addEventListener("mouseleave", () => stop(v));
-        });
+        };
+        bindAll();
 
         document.addEventListener("visibilitychange", () => {
           if (document.visibilityState === "hidden") stop(active);
         });
+        // 即时搜索交换前停掉在播预览（元素被丢弃后 detached video 会继续出声）
+        document.addEventListener("instant:before-swap", () => stop(active));
+        document.addEventListener("instant:swap", bindAll);
       })();
     </script>
   </article>

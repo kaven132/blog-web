@@ -161,9 +161,11 @@ const pageTitle = [l1, l2, l3].filter(Boolean).join(" · ") || (searchQuery ? `�
   <div class="py-8 md:py-12">
     <!-- Search（独立一行置顶） -->
     <div class="flex justify-center mb-10">
-      <SearchBar client:load placeholder="搜索文章..." defaultValue={searchQuery} />
+      <SearchBar client:load placeholder="搜索文章..." defaultValue={searchQuery} targetId="search-results" />
     </div>
 
+    <!-- 即时搜索交换容器：SearchBar 防抖 fetch 本页后仅替换此容器，不整页刷新 -->
+    <div id="search-results" class="transition-opacity duration-200">
     <!-- Header -->
     <div class="mb-6">
       <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-2">Articles</p>
@@ -272,5 +274,6 @@ const pageTitle = [l1, l2, l3].filter(Boolean).join(" · ") || (searchQuery ? `�
 
     <!-- Pagination -->
     <Pagination page={page} totalPages={totalPages} total={filtered.length} pageUrl={pageUrl} />
+    </div>
   </div>
 </Layout>

@@ -137,9 +137,11 @@ const totalHits = postResults.length + galleryResults.length + videoResults.leng
   <div class="py-8 md:py-12">
     <!-- Search（与文章/相册/视频页同款置顶居中） -->
     <div class="flex justify-center mb-10">
-      <SearchBar client:load placeholder="搜索文章、相册、视频..." defaultValue={searchQuery} action="/search" />
+      <SearchBar client:load placeholder="搜索文章、相册、视频..." defaultValue={searchQuery} action="/search" targetId="search-results" />
     </div>
 
+    <!-- 即时搜索交换容器：SearchBar 防抖 fetch 本页后仅替换此容器，不整页刷新 -->
+    <div id="search-results" class="transition-opacity duration-200">
     <!-- Header -->
     <div class="mb-8">
       <p class="text-xs font-semibold tracking-[0.15em] uppercase text-[var(--color-text-subtle)] mb-2">Search</p>
@@ -300,5 +302,6 @@ const totalHits = postResults.length + galleryResults.length + videoResults.leng
         </div>
       )
     }
+    </div>
   </div>
 </Layout>
